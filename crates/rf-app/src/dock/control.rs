@@ -119,6 +119,7 @@ static TOLD: Mutex<Told> = Mutex::new(Told { started: None, keys: None });
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Keys {
     pub reserve: bool,
+    pub position: crate::settings::DockPosition,
     pub city: String,
     /// The weather from the PC's position: the running dock must start (or stop) asking Windows for it.
     pub weather_location: bool,
@@ -143,6 +144,8 @@ pub struct Keys {
     pub tray_two_rows: bool,
     /// The "Show desktop" strip and the names under the icons: the islands are drawn again.
     pub show_desktop: bool,
+    /// The clock's seconds: the right island's clock changes its text and its pace.
+    pub clock_seconds: bool,
     pub labels: bool,
     pub pins_left: bool,
     /// The previews and the menu of the middle island's icons: read from the file when they are asked for.
@@ -176,6 +179,7 @@ impl Keys {
     pub fn of(s: &Settings) -> Keys {
         Keys {
             reserve: s.dock_reserve,
+            position: s.dock_position,
             city: s.dock_weather_city.trim().to_string(),
             weather_location: s.dock_weather_location,
             look: [s.hg_frost, s.hg_tint, s.hg_refraction, s.hg_saturation],
@@ -190,6 +194,7 @@ impl Keys {
             tray_compact: s.dock_tray_compact,
             tray_two_rows: s.dock_tray_two_rows,
             show_desktop: s.dock_show_desktop,
+            clock_seconds: s.dock_clock_seconds,
             labels: s.dock_labels,
             pins_left: s.dock_pins_left,
             hover_previews: s.dock_hover_previews,
@@ -384,7 +389,7 @@ mod tests {
     }
 
     fn keys(reserve: bool, city: &str) -> Keys {
-        Keys { reserve, city: city.into(), weather_location: false, look: [52, 50, 67, 62], magnify: crate::settings::DockMagnify::Full, animations: crate::settings::AnimPref::System, own_start: true, own_control_centre: true, own_calendar: true, own_notifications: true, status: Default::default(), side_tall: false, tray_compact: false, tray_two_rows: false, show_desktop: false, labels: false, pins_left: false, hover_previews: true, app_menu: true, thin_when_maximized: true, start_recommended: true, start_grow: true, size: Default::default(), all_monitors: true, apps_where: crate::settings::DockAppsWhere::All, middle_shape: (false, false, String::new()), shell: [false; 5], corner_radius: 24, preview_size: 100 }
+        Keys { reserve, position: crate::settings::DockPosition::Bottom, city: city.into(), weather_location: false, look: [52, 50, 67, 62], magnify: crate::settings::DockMagnify::Full, animations: crate::settings::AnimPref::System, own_start: true, own_control_centre: true, own_calendar: true, own_notifications: true, status: Default::default(), side_tall: false, tray_compact: false, tray_two_rows: false, show_desktop: false, clock_seconds: false, labels: false, pins_left: false, hover_previews: true, app_menu: true, thin_when_maximized: true, start_recommended: true, start_grow: true, size: Default::default(), all_monitors: true, apps_where: crate::settings::DockAppsWhere::All, middle_shape: (false, false, String::new()), shell: [false; 5], corner_radius: 24, preview_size: 100 }
     }
 
     #[test]
@@ -431,6 +436,7 @@ mod tests {
             Settings { dock_status_order: vec!["volume".into(), "network".into()], ..base.clone() },
             Settings { dock_status_hidden: vec!["security".into()], ..base.clone() },
             Settings { dock_side_tall: true, ..base.clone() },
+            Settings { dock_position: crate::settings::DockPosition::Right, ..base.clone() },
         ] {
             let mut told = Some(k.clone());
             assert!(needs_reload(&mut told, Keys::of(&change)), "{:?}", Keys::of(&change));

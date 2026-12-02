@@ -11,7 +11,7 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use gpui_kit::assets::IconName as L;
-use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::{Icon, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -255,6 +255,18 @@ impl SelectView {
         let focus = cx.focus_handle();
         let mut subs = vec![cx.observe_window_activation(window, |this: &mut Self, window, cx| {
             if !window.is_window_active() {
+                let wid = window.window_handle().window_id();
+                if crate::fluent_menu::is_open_for(wid, cx) {
+                    let weak = cx.entity().downgrade();
+                    crate::fluent_menu::on_dismiss_for(
+                        wid,
+                        move |cx| {
+                            let _ = weak.update(cx, |this, cx| this.dismiss(cx));
+                        },
+                        cx,
+                    );
+                    return;
+                }
                 this.dismiss(cx);
             }
         })];
@@ -443,7 +455,7 @@ impl Render for SelectView {
                     .flex_shrink_0()
                     .h(px(SEARCH_H - m.pad_y))
                     .mb(px(m.pad_y))
-                    .child(Input::new(input).prefix(Icon::new(L::Search).size(px(14.)).text_color(p.text_secondary)))
+                    .child(crate::text_menu::input(input).prefix(Icon::new(L::Search).size(px(14.)).text_color(p.text_secondary)))
             }))
             .child(list)
     }

@@ -123,7 +123,9 @@ impl DockApp {
         for &w in self.windows.iter().take(3) {
             add(IconSource::Window(w));
         }
-        if looks_packaged(&self.key) {
+        // (not when the app was given a picture of its own: the package logo is ranked first and would replace it, issue 785)
+        let chosen_picture = matches!(&self.icon, IconSource::File(p) if super::iconload::is_picture_file(p));
+        if looks_packaged(&self.key) && !chosen_picture {
             add(IconSource::Packaged(self.key.clone()));
         }
         chain
@@ -267,6 +269,10 @@ fn shown_by_explorer(group: &str, first: &Task) -> bool {
 /// The icon of a running app whose window names a program to start again: that program, unless its file has no icon of its own -
 /// the shell then draws its generic document picture, so the window's own program is used instead (issue 436).
 fn relaunch_icon(r: &Relaunch, exe: Option<&PathBuf>, has_icon: impl FnOnce(&Path) -> bool) -> IconSource {
+    // the icon the window asks for comes first: a browser's installed web app is the browser's program with its own icon (issue 689)
+    if let Some((file, index)) = &r.icon {
+        return IconSource::Resource { file: file.clone(), index: *index };
+    }
     let path = if has_icon(&r.program) || exe.is_none() { &r.program } else { exe.unwrap() };
     IconSource::File(path.clone())
 }
@@ -405,7 +411,7 @@ pub fn drop_lone_separator(items: &mut Vec<DockItem>) {
 
 /// Puts the running groups in the order they were FIRST SEEN in, whatever order they come in now. The task list comes in Z order
 /// (the active window first), so without this every click on a running app that is not pinned moved it to the front of the
-/// running ones and its neighbours shifted (a user's report: "discorda tıklayınca terminal ile yer değiştiriyor"). `seen` is the
+/// running ones and its neighbours shifted. `seen` is the
 /// island's memory: a group that is gone leaves it (and takes the end if it comes back, as on the taskbar), a new one joins at the
 /// end, several new ones in the order given.
 pub fn keep_order(seen: &mut Vec<String>, groups: Vec<(String, Vec<Task>)>) -> Vec<(String, Vec<Task>)> {
@@ -534,7 +540,7 @@ mod tests {
 
     #[test]
     fn a_launcher_without_an_icon_does_not_hide_the_window_programs_icon() {
-        let r = Relaunch { program: PathBuf::from(r"C:\apps\argus-launcher.exe"), args: String::new(), name: None };
+        let r = Relaunch { program: PathBuf::from(r"C:\apps\argus-launcher.exe"), args: String::new(), name: None, icon: None };
         let exe = PathBuf::from(r"C:\apps\argus-admin.exe");
         assert_eq!(relaunch_icon(&r, Some(&exe), |p| p == exe.as_path()), IconSource::File(exe.clone()), "a stub yields to the window's program");
         assert_eq!(relaunch_icon(&r, Some(&exe), |_| true), IconSource::File(r.program.clone()), "a launcher with its own icon still wins");
@@ -547,7 +553,7 @@ mod tests {
         let real = r"C:\apps\argus-admin.exe";
         let window = || {
             let mut t = task(7, real, Some("dev.argus.taskmanager"));
-            t.relaunch = Some(Relaunch { program: PathBuf::from(stub), args: String::new(), name: None });
+            t.relaunch = Some(Relaunch { program: PathBuf::from(stub), args: String::new(), name: None, icon: None });
             t
         };
         let pins = vec![pin("Argus", Some(stub), None)];
@@ -791,6 +797,24 @@ mod tests {
         let mut packaged_pin_running = app(merge(&[pin("P", Some(r"C:\i\i.exe"), Some("Pkg.Name_abcdefghijklm!App"))], vec![group(vec![t(5)])], 0));
         packaged_pin_running.windows = vec![5];
         assert_eq!(packaged_pin_running.icon_chain().last(), Some(&IconSource::Packaged("pkg.name_abcdefghijklm!app".into())));
+        // ... but a picture the user gave the pin is never replaced by the package logo (issue 785)
+        packaged_pin_running.icon = IconSource::File(PathBuf::from(r"C:\icons\mine.ico"));
+        assert!(!packaged_pin_running.icon_chain().iter().any(|s| matches!(s, IconSource::Packaged(_))));
+    }
+
+    #[test]
+    fn a_pin_with_a_picture_of_its_own_keeps_it_while_the_app_runs() {
+        // issue 785: the .ico has no icon resources; the merge must not take it for a file without an icon
+        let mut p = pin("Firefox", Some(r"C:\f\firefox.exe"), None);
+        p.icon = IconSource::File(PathBuf::from(r"C:\icons\fox.ico"));
+        let picture_is_an_icon = |f: &Path| super::super::iconload::is_picture_file(f);
+        let items = merge_with(&[p], vec![group(vec![task(7, r"C:\f\firefox.exe", None)])], 0, picture_is_an_icon);
+        match items.into_iter().next() {
+            Some(DockItem::App(a)) => assert_eq!(a.icon, IconSource::File(PathBuf::from(r"C:\icons\fox.ico"))),
+            _ => panic!("an app"),
+        }
+        assert!(super::super::iconload::is_picture_file(Path::new(r"C:\a\B.ICO")));
+        assert!(!super::super::iconload::is_picture_file(Path::new(r"C:\a\b.exe")));
     }
 
     #[test]

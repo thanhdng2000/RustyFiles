@@ -315,7 +315,9 @@ fn zone_now(mon: MonId, cx: &App) -> Option<Zone> {
     let (left, right) = (host::visible_glass_rect_on(mon, Kind::Left, cx)?, host::visible_glass_rect_on(mon, Kind::Right, cx)?);
     let unit = host::dock_unit_on(mon, cx)?;
     let monitor = host::dock_monitors(cx).into_iter().find(|(id, _)| *id == mon)?.1.rect;
-    Some(rf_win::dock::thin::zone(full, left, right, monitor, unit))
+    let edge = host::dock_edge(cx);
+    let axes = |r| rf_win::dock::layout::edge_axes(r, edge);
+    Some(rf_win::dock::thin::zone(axes(full), axes(left), axes(right), axes(monitor), unit))
 }
 
 /// The pointer is on this dock's island (its mouse events say so): near, at once, without waiting for the next look at the cursor.
@@ -335,8 +337,8 @@ pub fn pointer_on_island(mon: MonId, cx: &mut App) {
 
 /// What a walk asks: each dock, its monitor, and the full glass a docked window is measured against (`host::full_glass_span_on`: the
 /// middle island's, and the side islands' too when they are as tall as it).
-fn what_to_ask(cx: &mut App) -> Vec<(MonId, isize, Option<rf_win::dock::layout::Rect>)> {
-    host::dock_monitors(cx).into_iter().map(|(id, m)| (id, m.handle, host::full_glass_span_on(id, cx))).collect()
+fn what_to_ask(cx: &mut App) -> Vec<(MonId, isize, Option<rf_win::dock::layout::Rect>, rf_win::dock::layout::DockEdge)> {
+    host::dock_monitors(cx).into_iter().map(|(id, m)| (id, m.handle, host::full_glass_span_on(id, cx), host::dock_edge(cx))).collect()
 }
 
 /// A walk over the windows, off the UI thread; at most one at a time. One question for each dock's monitor.
@@ -359,10 +361,10 @@ fn read_maximized(cx: &mut App) {
                 .spawn(async move {
                     asked
                         .into_iter()
-                        .map(|(id, handle, glass)| {
+                        .map(|(id, handle, glass, edge)| {
                             // (the home dock follows the primary monitor, whichever handle it has now)
                             let handle = if id.is_home() { rf_win::dock::primary_monitor().map_or(handle, |p| p.handle) } else { handle };
-                            (id, zoomwatch::stands_on_band(handle, glass))
+                            (id, zoomwatch::stands_on_edge(handle, glass, edge))
                         })
                         .collect()
                 })
@@ -438,7 +440,7 @@ fn sync_poller(cx: &mut App) {
 
 /// One look at the cursor and at what is open. Gives the time to the next look (ms); `None`: nothing more to look at.
 fn poll(cx: &mut App) -> Option<u64> {
-    let pointer = zoomwatch::pointer();
+    let pointer = zoomwatch::pointer().map(|(x,y,down)| if host::vertical(cx) { (y,x,down) } else { (x,y,down) });
     let open = open_anything(cx);
     let active = host::active(cx);
     let h = me(cx)?;
@@ -474,8 +476,8 @@ fn next_poll(near: bool) -> u64 {
 
 /// Something of the MIDDLE island is open: an app's menu, a hover preview, the island's own right-click menu. The panels of the side
 /// islands (the hidden tray icons, the control centre, the calendar, Start...) do not count: they grow out of their own island, and the
-/// thin middle island grew back to full size whenever one of them opened over a full-screen window (the user, 2026-11-29: the dock
-/// should not grow when the tray opens; that request was first read as the right island not growing).
+/// thin middle island grew back to full size whenever one of them opened over a full-screen window (the dock
+/// should not grow when the tray opens).
 fn open_anything(cx: &App) -> bool {
     super::app_menu::is_open(cx) || super::island_menu::is_open_on(host::Kind::Middle, cx) || super::hover_preview::is_shown(cx)
 }
