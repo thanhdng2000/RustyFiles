@@ -784,6 +784,7 @@ pub struct FolderView {
     /// Ranks for a sort by tag or path (see `sort_ext`); empty and idle for every other key.
     sortx: sort_ext::SortxState,
     cursor: Option<usize>,
+    parent_row_focused: bool,
     anchor: Option<usize>,
     pub loading: bool,
     pub error: Option<String>,
@@ -1059,6 +1060,7 @@ impl FolderView {
             props: prop_cols::PropState::default(),
             sortx: Default::default(),
             cursor: None,
+            parent_row_focused: false,
             anchor: None,
             loading: false,
             error: None,
@@ -1723,6 +1725,7 @@ impl FolderView {
     }
 
     fn load(&mut self, cx: &mut Context<Self>) {
+        self.parent_row_focused = false;
         // (another listing: a click made before it is not the first click of a double click in it)
         self.load_serial += 1;
         // every folder landed on (navigating, Back/Forward, a refresh) is remembered for the palette's folder search
@@ -3133,6 +3136,7 @@ impl FolderView {
     }
 
     fn point_at(&mut self, vi: usize) {
+        self.parent_row_focused = false;
         if self.uses_keyboard_marks() {
             self.cursor = Some(vi);
             self.anchor = Some(vi);
@@ -3142,6 +3146,9 @@ impl FolderView {
     }
 
     fn toggle_cursor_selection(&mut self, cx: &mut Context<Self>) {
+        if self.parent_row_focused {
+            return;
+        }
         if let Some(&ei) = self.cursor.and_then(|vi| self.visible.get(vi)) {
             if !self.selected.remove(&ei) {
                 self.selected.insert(ei);
@@ -3151,10 +3158,11 @@ impl FolderView {
     }
 
     fn shows_marking_cursor(&self, vi: usize, window: &Window) -> bool {
-        self.uses_keyboard_marks() && self.cursor == Some(vi) && self.focus.is_focused(window)
+        !self.parent_row_focused && self.uses_keyboard_marks() && self.cursor == Some(vi) && self.focus.is_focused(window)
     }
 
     fn select_only(&mut self, vi: usize) {
+        self.parent_row_focused = false;
         self.selected.clear();
         if let Some(&ei) = self.visible.get(vi) {
             self.selected.insert(ei);
@@ -3164,12 +3172,21 @@ impl FolderView {
     }
 
     fn select_range(&mut self, from: usize, to: usize) {
+        self.parent_row_focused = false;
         self.cursor = Some(select_between(&mut self.selected, &self.visible, from, to));
     }
 
     /// The keyboard came to the list with Tab (issue 38): the item it is on (else the first selected) is brought into view; with
     /// nothing selected the first item is selected, so the move of the keyboard can be seen.
     pub(crate) fn keyboard_entered(&mut self, cx: &mut Context<Self>) {
+        if self.parent_row_focused {
+            cx.notify();
+            return;
+        }
+        if self.visible.is_empty() && self.has_parent_row() {
+            self.focus_parent_row(cx);
+            return;
+        }
         if self.visible.is_empty() || self.view_mode == ViewMode::Columns {
             return;
         }
@@ -3196,6 +3213,68 @@ impl FolderView {
     /// anchor held (the selection was cleared with Escape), else the first item for a move down or the last for a move up.
     fn extend_anchor(&self, delta: isize, last: usize) -> usize {
         self.anchor.or(self.cursor).unwrap_or(if delta >= 0 { 0 } else { last })
+    }
+
+    fn has_parent_row(&self) -> bool {
+        !self.picking && matches!(self.location(), Location::Path(_)) && self.location().parent().is_some()
+    }
+
+    fn focus_parent_row(&mut self, cx: &mut Context<Self>) {
+        // Navigation has focus without becoming part of the file selection.
+        self.parent_row_focused = true;
+        self.cursor = None;
+        self.anchor = None;
+        cx.notify();
+    }
+
+    fn move_vertical(&mut self, down: bool, cx: &mut Context<Self>) {
+        if self.renaming.is_some() {
+            return;
+        }
+        let step = self.row_step();
+        if self.parent_row_focused {
+            if !down || self.visible.is_empty() {
+                return;
+            }
+            self.cursor = None;
+        } else if !down && self.has_parent_row() && self.cursor.is_none_or(|row| row < step as usize) {
+            self.focus_parent_row(cx);
+            return;
+        } else if self.visible.is_empty() && self.has_parent_row() {
+            self.focus_parent_row(cx);
+            return;
+        }
+        self.move_cursor(if down { step } else { -step }, false, cx);
+    }
+
+    fn render_parent_row(&self, p: &Palette, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+        div()
+            .id("parent-directory")
+            .flex()
+            .items_center()
+            .flex_shrink_0()
+            .h(self.row_h())
+            .mx(px(6.))
+            .px(px(4.))
+            .gap(px(8.))
+            .rounded(theme::RADIUS_SM)
+            .cursor_pointer()
+            .hover(|row| row.bg(p.hover))
+            .when(self.parent_row_focused && self.focus.is_focused(window), |row| {
+                row.child(div().absolute().inset_0().rounded(theme::RADIUS_SM).border_1().border_color(p.accent))
+            })
+            .child(Icon::new(L::ArrowUp).size(px(16.)).text_color(p.text))
+            .child("[..]")
+            .on_mouse_down(MouseButton::Left, cx.listener(|this, ev: &MouseDownEvent, window, cx| {
+                this.commit_rename_if_open(window, cx);
+                window.focus(&this.focus, cx);
+                this.focus_parent_row(cx);
+                if is_second_click(ev.click_count) {
+                    this.up(cx);
+                }
+                cx.stop_propagation();
+            }))
+            .into_any_element()
     }
 
     fn move_cursor(&mut self, delta: isize, extend: bool, cx: &mut Context<Self>) {
@@ -3872,6 +3951,7 @@ impl FolderView {
         let on_text = std::mem::take(&mut self.text_hit);
         let was_renaming = self.renaming.is_some();
         let had_focus = window.is_window_active() && self.focus.is_focused(window);
+        self.parent_row_focused = false;
         let was_only = self.visible.get(vi).is_some_and(|ei| self.selected.len() == 1 && self.selected.contains(ei));
         let was_selected = self.visible.get(vi).is_some_and(|ei| self.selected.contains(ei));
         self.slow_click = None;
@@ -4464,7 +4544,7 @@ impl FolderView {
         // In split tabs, Space marks the current row while F3 opens Quick Look.
         if ev.keystroke.key == "space" && !m.modified() && self.uses_keyboard_marks() && self.focus.is_focused(window) {
             if !ev.is_held {
-                if self.cursor.is_none() {
+                if self.cursor.is_none() && !self.parent_row_focused {
                     self.move_cursor(1, false, cx);
                 }
                 self.toggle_cursor_selection(cx);
@@ -4788,6 +4868,9 @@ impl FolderView {
 
     /// Entry under the keyboard cursor, or the single selected entry.
     pub(crate) fn cursor_entry(&self) -> Option<u32> {
+        if self.parent_row_focused {
+            return None;
+        }
         self.cursor
             .and_then(|c| self.visible.get(c).copied())
             .filter(|ei| self.selected.contains(ei))
@@ -4895,6 +4978,7 @@ impl FolderView {
 
     /// `at`: where the press was, when the list follows the button (a drag, or the menu on the release); `None` opens the menu now.
     fn on_row_right_down(&mut self, vi: usize, at: Option<Point<Pixels>>, window: &mut Window, cx: &mut Context<Self>) {
+        self.parent_row_focused = false;
         cx.stop_propagation();
         // The row being renamed: a right click is the name box's own (its Cut, Copy, Paste menu). The row took it, gave the list
         // the keyboard and so ended the rename (Discord: "right-click inside the text field to paste ... causes rf to exit the
@@ -6062,6 +6146,7 @@ impl FolderView {
             .relative()
             .child(width_probe)
             .children(header)
+            .children(self.has_parent_row().then(|| self.render_parent_row(p, window, cx)))
             .child(
                 div()
                     .id("rows-bg")
@@ -7433,8 +7518,8 @@ impl Render for FolderView {
                     this.back(cx);
                 }
             }))
-            .on_action(cx.listener(|this, _: &SelectNext, _, cx| this.move_cursor(this.row_step(), false, cx)))
-            .on_action(cx.listener(|this, _: &SelectPrev, _, cx| this.move_cursor(-this.row_step(), false, cx)))
+            .on_action(cx.listener(|this, _: &SelectNext, _, cx| this.move_vertical(true, cx)))
+            .on_action(cx.listener(|this, _: &SelectPrev, _, cx| this.move_vertical(false, cx)))
             .on_action(cx.listener(|this, _: &ExtendNext, _, cx| this.move_cursor(this.row_step(), true, cx)))
             .on_action(cx.listener(|this, _: &ExtendPrev, _, cx| this.move_cursor(-this.row_step(), true, cx)))
             .on_action(cx.listener(|this, _: &SelectLeft, _, cx| match this.view_mode {
@@ -7488,8 +7573,10 @@ impl Render for FolderView {
             .on_action(cx.listener(|this, _: &OpenSelected, window, cx| {
                 if this.renaming.is_some() {
                     this.commit_rename(window, cx)
+                } else if this.parent_row_focused && this.has_parent_row() {
+                    this.up(cx);
                 } else {
-                    this.open_selected(cx)
+                    this.open_selected(cx);
                 }
             }))
             .on_action(cx.listener(|this, _: &OpenInNewWindow, _, cx| {
