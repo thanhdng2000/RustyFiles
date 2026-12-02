@@ -1,43 +1,46 @@
-# rustyfiles desktop 1.0.6-custom.1
+# RustyFiles Desktop — bàn giao tùy chỉnh Commander
 
-Bản Windows x64 dựa trên `gelenmedya/rustyfiles` v1.0.6. Mã phiên bản trong ứng dụng vẫn là 1.0.6. Các thay đổi dưới đây dùng cho trình quản lý tệp desktop.
+## Checkout và lịch sử
 
-## Thanh thao tác và chọn tệp
+- Mã nguồn desktop nằm tại `F:\GMPIT INS\RustyFiles_Desktop_SRC`.
+- Upstream là [gelenmedya/rustyfiles](https://github.com/gelenmedya/rustyfiles). Fork là [thanhdng2000/rustyfiles](https://github.com/thanhdng2000/rustyfiles), nhánh `custom/commander-keyboard`.
+- Commit `36f79791` thêm quy trình bàn phím Commander. Commit `957f4ef5` thêm dòng thư mục cha. Commit hợp nhất `656a1a6d` tích hợp upstream `7167dbb4` (workspace 1.0.8).
+- Dùng checkout trên cho mọi chỉnh sửa và build. Người dùng cấm ghi vào `F:\GMPIT Workspace\vtpms2010\VTPMsLIMS_DHNP` và mọi thư mục con.
 
-Thanh phím tắt nằm ở đáy cửa sổ. Có thể bấm nút hoặc dùng phím tương ứng.
+## Hành vi phải giữ
 
-| Phím | Thao tác |
+| Thao tác | Hành vi |
 | --- | --- |
-| ↑ / ↓ | Di chuyển dòng hiện tại trong khung tệp và giữ các mục đã đánh dấu. |
-| Space | Đánh dấu hoặc bỏ dấu dòng hiện tại khi dùng hai khung tệp. |
-| Esc | Bỏ toàn bộ dấu trong khung đang thao tác và giữ vị trí dòng hiện tại. |
-| F3 | Xem nhanh mục tại dòng hiện tại. |
-| F4 | Mở tệp tại dòng hiện tại trong trình soạn thảo khi dùng hai khung. |
-| F5 | Sao chép các mục đã đánh dấu sang thư mục của khung còn lại. |
-| F6 | Di chuyển các mục đã đánh dấu sang khung còn lại. Khi dùng một khung, F6 đổi tên. |
-| F7 | Tạo thư mục. |
-| F8 | Xóa các mục đã chọn theo cài đặt xác nhận của ứng dụng. |
-| Alt+F4 | Đóng cửa sổ. |
+| ↑ / ↓ trong hai khung | Di chuyển con trỏ dòng, giữ các mục đã đánh dấu. Hai khung quản lý lựa chọn riêng. |
+| Space / Esc | Space đánh dấu hoặc bỏ dấu dòng hiện tại. Esc bỏ dấu trong khung đang thao tác. |
+| `[..]` | Dòng điều hướng ở đầu mỗi khung thư mục, kể cả thư mục rỗng. Từ dòng đầu nhấn ↑, rồi Enter để lên thư mục cha. Có thể nhấp đúp. ↓ đi vào danh sách. Space không đánh dấu dòng này. Ở gốc ổ đĩa, lệnh Up của ứng dụng trở về Home. |
+| F3 / F4 | Xem nhanh hoặc mở bằng trình soạn thảo. Trong hai khung, dùng dòng được trỏ tới. |
+| F5 / F6 | Sao chép hoặc di chuyển lựa chọn sang thư mục ở khung còn lại. F6 trong chế độ một khung đổi tên. |
+| F7 / F8 / Alt+F4 | Tạo thư mục, xóa theo cài đặt xác nhận, đóng cửa sổ. |
+| Tab / Shift+Tab | Xoay vòng thanh bên → khung trái → khung phải hoặc ngược lại. Khi thanh bên ẩn, chuyển giữa hai khung. |
+| Ctrl+Tab | Đưa focus từ một trong hai khung sang cây/menu bên trái khi thanh bên đang hiển thị và giữ nguyên khung đích để duyệt thư mục. |
+| Cây thư mục | ↑/↓ duyệt, ←/→ điều hướng nhánh, Space mở hoặc thu gọn nhánh kể cả dòng ổ đĩa. Enter mở thư mục trong khung tệp đang thao tác. |
+| Ctrl+F6 / Ctrl+R / Ctrl+PageDown | Chuyển thẳng giữa hai khung, làm mới, chuyển tab kế tiếp. |
 
-Dòng hiện tại có viền riêng. Các mục đã đánh dấu vẫn được tô khi di chuyển sang dòng khác. Hai khung giữ lựa chọn riêng.
+Thanh thao tác F3–F8 và Alt+F4 nằm ở đáy cửa sổ, hỗ trợ bấm chuột. Khi copy hoặc move gặp tên trùng, câu hỏi tự nhận focus. Dùng ←/→ chọn **Replace**, **Skip**, **Keep both** hoặc **Choose…**, rồi Enter. Sau khi xử lý, focus quay về vị trí trước đó nếu người dùng chưa chuyển sang chỗ khác.
 
-## Chuyển khung và dùng cây thư mục
+## Vị trí mã
 
-- Tab đi theo thứ tự thanh bên → khung trái → khung phải. Shift+Tab đi ngược. Khi thanh bên ẩn, Tab chuyển giữa hai khung tệp.
-- Ctrl+Tab từ khung tệp đưa focus vào cây thư mục nếu thanh bên đang hiển thị. Lần đầu dùng phím này có thể bật cây trong cài đặt. Nếu thanh bên thu gọn thành dải biểu tượng, focus chuyển đến danh sách lối tắt đang hiển thị.
-- Trong cây, ↑/↓ chọn dòng. ←/→ duyệt nhánh. Space mở hoặc thu gọn nhánh dưới con trỏ, kể cả các ổ đĩa ở gốc cây. Enter mở thư mục trong khung tệp đang thao tác.
-- Ctrl+R làm mới. Ctrl+F6 chuyển thẳng giữa hai khung. Ctrl+PageDown chuyển sang tab kế tiếp.
+| Tệp | Phần cần giữ khi hợp nhất |
+| --- | --- |
+| `crates/rf-app/src/actions.rs` | Đăng ký phím và action cho điều hướng, copy, move, xóa. |
+| `crates/rf-app/src/workspace.rs` | `cycle_focus`, `focus_sidebar`, `sidebar_key`, `render_file_actions`. |
+| `crates/rf-app/src/folder_view.rs` | Con trỏ độc lập với đánh dấu, `move_vertical`, `render_parent_row`, Space/Esc/Enter và trạng thái focus của dòng cha. |
+| `crates/rf-app/src/sidebar_tree.rs` | Focus cây và bật/tắt nhánh bằng Space. |
+| `crates/rf-app/src/transfer_view.rs`, `conflict_dialog.rs` | Focus câu hỏi xung đột và điều khiển bằng phím. |
+| `crates/rf-app/src/command_palette.rs` | Nhãn và gợi ý phím trong bảng lệnh. |
 
-## Xác nhận sao chép và di chuyển
+## Đồng bộ, build và xác minh
 
-F5 và F6 hiển thị số mục và thư mục đích trước khi thực hiện. Khi gặp tên trùng, thanh hỏi tự nhận focus. Dùng ←/→ để chọn **Replace**, **Skip**, **Keep both** hoặc **Choose…**, rồi nhấn Enter. Sau khi xử lý câu hỏi, focus trở về vị trí trước đó nếu người dùng chưa chuyển focus sang nơi khác.
+1. Trong checkout trên, xem `git status --short --branch`. Lưu thay đổi đã có trước khi hợp nhất.
+2. Chạy `git fetch upstream main`, rồi dùng `git rev-list --left-right --count HEAD...upstream/main` để xác định độ lệch. Hợp nhất upstream trên nhánh Commander. Khi gặp xung đột, giữ cả xử lý con trỏ/focus tùy chỉnh và hành vi mới của upstream.
+3. Chạy `cargo +stable check --locked -p rf-app --bin rustyfiles` và `cargo +stable build --release --locked -p rf-app --bin rustyfiles --bin directlook`. EXE nằm tại `target/release` trong checkout. Kiểm tra thời điểm tạo để phân biệt với bản cũ.
+4. Dùng hai thư mục mẫu để kiểm tra ↑/↓, Space, Esc, `[..]` + Enter ở cả hai khung và thư mục rỗng. Thử Tab khi sidebar ẩn/hiện, Ctrl+Tab từ cả hai khung, Space trên ổ đĩa, F5/F6 với tên trùng và chọn Skip bằng ←/→ rồi Enter. Đối chiếu nội dung nguồn và đích.
+5. Build thành công chỉ xác nhận biên dịch. Ghi riêng kết quả chạy giao diện. Với merge `656a1a6d`, `cargo check` đã qua và chưa xác nhận các thao tác bằng giao diện.
 
-## Bản portable và kiểm tra
-
-Giải nén toàn bộ ZIP vào một thư mục rồi chạy `Start-RustyFiles.cmd`. Bộ chạy gồm `rustyfiles.exe`, `directlook.exe`, trình khởi chạy và giấy phép. Cấu hình của bản portable lưu trong thư mục `data` cạnh bộ chạy.
-
-Bản release được biên dịch bằng `cargo +stable build --release --locked -p rf-app --bin rustyfiles`. Nội dung từng file trong ZIP đã được đối chiếu bằng SHA-256. SHA-256 của ZIP:
-
-`BA2266F94984A1321DE56CA1A54FCFE40F5C1D92F51740F9335F7935BF6C8543`
-
-Đã thử trực tiếp thao tác ↑/↓, Space và Esc trong khung tệp. Đã thử F5 và F6 với tệp mẫu trùng tên, dùng ←/→ và Enter để chọn Skip, rồi kiểm tra nội dung tệp nguồn và đích. Vòng Tab qua ba vùng, Ctrl+Tab và Space trong cây thư mục chưa được xác nhận trực tiếp trên giao diện bản phát hành.
+Bản portable trước đây có `rustyfiles.exe`, `directlook.exe`, `Start-RustyFiles.cmd` và giấy phép. Trình khởi chạy portable lưu cấu hình trong `data` cạnh bộ chạy. Lệnh Cargo ở trên sinh EXE và cần bước đóng gói riêng nếu muốn có ZIP portable.
