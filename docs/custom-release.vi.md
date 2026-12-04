@@ -7,6 +7,8 @@
 - Commit `36f79791` thêm quy trình bàn phím Commander. Commit `957f4ef5` thêm dòng thư mục cha. Commit hợp nhất `656a1a6d` tích hợp upstream `7167dbb4` (workspace 1.0.8).
 - Dùng checkout trên cho mọi chỉnh sửa và build. Người dùng cấm ghi vào `F:\GMPIT Workspace\vtpms2010\VTPMsLIMS_DHNP` và mọi thư mục con.
 
+Bản hợp nhất kế tiếp dùng upstream 1.1.0 tại `f3179cfc`. Khi hành vi xung đột, ưu tiên các tùy chỉnh Commander hiện có.
+
 ## Hành vi phải giữ
 
 | Thao tác | Hành vi |

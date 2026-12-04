@@ -515,6 +515,21 @@ fn save_and_quit(cx: &mut App) {
     cx.quit();
 }
 
+/// After an eject that failed: what rustyfiles' own processes hold open on the drive, into the log (`rf_win::holders`, issue 622:
+/// "the drive is in use" through three versions, with nothing saying by what). On a thread of its own, so that neither the
+/// interface nor the eject waits for it.
+pub(crate) fn log_drive_holders(letter: char) {
+    let _ = std::thread::Builder::new().name("drive-holders".into()).spawn(move || {
+        let held = rf_win::holders::own_handles_on(letter);
+        if held.is_empty() {
+            log::warn!("{letter}: none of rustyfiles' own processes holds a file open on it: another program does");
+        }
+        for line in held {
+            log::warn!("{letter}: held open by {line}");
+        }
+    });
+}
+
 /// The variable a restarted rustyfiles is started with: the process id of the one that is ending (see [`restart`]).
 const AFTER_EXIT_ENV: &str = "RUSTYFILES_AFTER_EXIT";
 
@@ -559,6 +574,45 @@ fn wait_for_the_old_one() {
             let _ = WaitForSingleObject(h, 10_000);
             let _ = windows::Win32::Foundation::CloseHandle(h);
         }
+    }
+}
+
+/// The file a command line asks to be shown selected: Explorer's `/select,<file>` (or `-select,`, and `/select, <file>` with the path as
+/// the next argument), or `--select <file>` / `--select=<file>` (issue 848). Quotes and spaces around the path are dropped.
+fn select_arg(args: &[String]) -> Option<String> {
+    let clean = |s: &str| Some(s.trim().trim_matches('"').to_string()).filter(|s| !s.is_empty());
+    let first = args.first()?;
+    let lower = first.to_ascii_lowercase();
+    if lower == "--select" {
+        return args.get(1).and_then(|p| clean(p));
+    }
+    if lower.starts_with("--select=") {
+        return clean(&first["--select=".len()..]);
+    }
+    let all = args.join(" ");
+    let lower = all.to_ascii_lowercase();
+    (lower.starts_with("/select,") || lower.starts_with("-select,")).then(|| clean(&all[8..])).flatten()
+}
+
+#[cfg(test)]
+mod select_arg_tests {
+    fn sel(args: &[&str]) -> Option<String> {
+        super::select_arg(&args.iter().map(|a| a.to_string()).collect::<Vec<_>>())
+    }
+
+    #[test]
+    fn explorers_select_and_the_dashed_form_name_the_same_file() {
+        let want = Some(r"C:\work\a b.txt".to_string());
+        assert_eq!(sel(&[r"/select,C:\work\a b.txt"]), want);
+        assert_eq!(sel(&[r#"/select,"C:\work\a b.txt""#]), want, "quoted");
+        assert_eq!(sel(&["/select,", r"C:\work\a b.txt"]), want, "the path as the next argument");
+        assert_eq!(sel(&[r"-SELECT,C:\work\a b.txt"]), want);
+        assert_eq!(sel(&["--select", r"C:\work\a b.txt"]), want, "issue 848");
+        assert_eq!(sel(&["--SELECT", r#""C:\work\a b.txt""#]), want);
+        assert_eq!(sel(&[r"--select=C:\work\a b.txt"]), want);
+        assert_eq!(sel(&["--select"]), None, "no path");
+        assert_eq!(sel(&[r"C:\work"]), None, "a folder alone is not a selection");
+        assert_eq!(sel(&[]), None);
     }
 }
 
@@ -621,7 +675,7 @@ pub fn main() {
     rf_win::thumbs::keep_gdiplus_alive();
     // Logs go to stderr and to rustyfiles.log in the settings folder; override the level with
     // RUST_LOG. The hybrid renderer (gpui_windows) logs its GPU/CPU switches at info level.
-    env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("warn,gpui_windows=info"))
+    env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("warn,gpui_windows=info,rustyfiles::start=info"))
         .target(env_logger::Target::Pipe(Box::new(logfile::Tee::new())))
         .format_timestamp_millis()
         .init();
@@ -630,6 +684,21 @@ pub fn main() {
     if std::env::args().nth(1).as_deref() == Some(update_splash::ARG) {
         update_splash::run();
         return;
+    }
+    // The start at sign-in: the dock first, before anything of the app's own is prepared (see `dock::control::start_early`). One
+    // line in the log says how long after Explorer this process came, so that a slow sign-in can be read from the log afterwards.
+    // Not for a test copy that runs beside the real app.
+    if std::env::args().nth(1).as_deref() == Some(background::START_ARG) && std::env::var_os("RUSTYFILES_MULTI_INSTANCE").is_none() {
+        let age = rf_win::process_age_ms();
+        let started = dock::control::start_early(&settings::Settings::load());
+        let after_explorer = rf_win::explorer_age_ms().map(|e| e.saturating_sub(rf_win::process_age_ms()));
+        log::info!(
+            target: "rustyfiles::start",
+            "sign-in start: this process was created {} after Explorer's and reached this line {age} ms later; the dock was {} at {} ms",
+            after_explorer.map_or("an unknown time".to_string(), |ms| format!("{ms} ms")),
+            if started { "started" } else { "not started here (off, running already, or a side process)" },
+            rf_win::process_age_ms()
+        );
     }
 
     // As default file manager we also receive shell namespaces (Control Panel = "::{…}") and
@@ -703,11 +772,11 @@ pub fn main() {
     let mut start: Option<Location> = None;
     // Explorer's `/select,<file>`: its folder, with the file selected
     // (callers also write `/select, <file>`: the path then comes as the next argument)
-    let all_args = std::env::args().skip(1).collect::<Vec<_>>().join(" ");
+    // (and `--select <file>`, issue 848: the same for scripts and agents that do not know Explorer's form)
+    let all_args = std::env::args().skip(1).collect::<Vec<_>>();
+    let dashed_select = all_args.first().is_some_and(|a| a.eq_ignore_ascii_case("--select") || a.to_ascii_lowercase().starts_with("--select="));
     let mut select = {
-        let lower = all_args.to_ascii_lowercase();
-        (lower.starts_with("/select,") || lower.starts_with("-select,"))
-            .then(|| all_args[8..].trim().trim_matches('"').to_string())
+        select_arg(&all_args)
             // bounded like the folder check below: an offline share must not hold the window
             .filter(|file| {
                 PathBuf::from(file)
@@ -715,6 +784,11 @@ pub fn main() {
                     .is_some_and(|d| is_dir_bounded(d.to_path_buf(), std::time::Duration::from_secs(2)) != Some(false))
             })
     };
+    if dashed_select && select.is_none() {
+        // (not handed to Explorer, which knows no `--select`: the caller is told by the exit code)
+        log::warn!("--select: no such folder: {:?}", all_args.get(1..));
+        std::process::exit(2);
+    }
     let arg = if select.is_some() { None } else { arg };
     if let Some(file) = &select {
         let p = PathBuf::from(file);
