@@ -796,11 +796,30 @@ pub fn route_ipc_shown(msg: String, cx: &mut App) -> bool {
         None => (msg, false),
     };
     let (loc, select) = parse_launch(&msg);
+    let list = cx.try_global::<OpenWorkspaces>().map(|g| g.0.clone()).unwrap_or_default();
+    if let (Location::Path(path), None) = (&loc, &select) {
+        for (handle, ws) in list.iter().rev() {
+            let Some(ws) = ws.upgrade() else { continue };
+            let Some((ix, right)) = ws.read(cx).open_folder_pane(path, cx) else { continue };
+            if handle.update(cx, |_, window, cx| {
+                ws.update(cx, |w, cx| {
+                    // Set the pane before activating so the address and filter follow it.
+                    w.tabs[ix].right_active = right;
+                    w.activate(ix, window, cx);
+                    w.focus_file_pane(right, window, cx);
+                });
+                bring_launched_window_forward(window);
+            }).is_ok() {
+                crate::shell::desktop::open::mark("main: focused the already open folder tab");
+                return true;
+            }
+        }
+    }
     // (with "open folders from other programs in a new window" on, no window takes it as a tab: issue 77)
     let list = if cx.global::<crate::settings::Settings>().launch_in_new_window && !ours {
         Vec::new()
     } else {
-        cx.try_global::<OpenWorkspaces>().map(|g| g.0.clone()).unwrap_or_default()
+        list
     };
     for (handle, ws) in list.into_iter().rev() {
         let Some(ws) = ws.upgrade() else { continue };
@@ -813,13 +832,7 @@ pub fn route_ipc_shown(msg: String, cx: &mut App) -> bool {
         let ok = handle
             .update(cx, |_, window, cx| {
                 ws.update(cx, |w, cx| w.open_tab_selecting(target, sel, window, cx));
-                // In front, as Explorer's window comes: the request comes from another program (Win+E caught by the dock, the
-                // desktop, a download manager), so this program is not the one in front and a plain request to come forward was
-                // refused (issue 379). The switcher's way to the front tries harder and flashes the button at worst.
-                let hwnd = crate::look::window::hwnd_of(window);
-                if hwnd == 0 || rf_win::switcher::activate::activate(&mut rf_win::switcher::activate::Win32Ops, hwnd) == rf_win::switcher::activate::Outcome::Gone {
-                    window.activate_window();
-                }
+                bring_launched_window_forward(window);
             })
             .is_ok();
         if ok {
@@ -833,6 +846,32 @@ pub fn route_ipc_shown(msg: String, cx: &mut App) -> bool {
     let made = crate::open_main_window_in_front(start, cx).is_some();
     crate::shell::desktop::open::mark("main: a new window was made for the place");
     made
+}
+
+/// Compare folder paths without touching the filesystem or waking an offline drive.
+fn same_launch_folder(left: &std::path::Path, right: &std::path::Path) -> bool {
+    if rf_win::ftp::is_ftp(left) || rf_win::ftp::is_ftp(right) {
+        return left == right;
+    }
+    #[cfg(target_os = "windows")]
+    {
+        let mut right = right.components();
+        left.components().all(|part| {
+            right.next().is_some_and(|other| part.as_os_str().eq_ignore_ascii_case(other.as_os_str()))
+        }) && right.next().is_none()
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        left == right
+    }
+}
+
+fn bring_launched_window_forward(window: &mut Window) {
+    // A request from another program can be denied foreground activation by Windows.
+    let hwnd = crate::look::window::hwnd_of(window);
+    if hwnd == 0 || rf_win::switcher::activate::activate(&mut rf_win::switcher::activate::Win32Ops, hwnd) == rf_win::switcher::activate::Outcome::Gone {
+        window.activate_window();
+    }
 }
 
 /// Puts a search at the front of the remembered ones (once, whatever its case; ten are kept).
@@ -1656,6 +1695,21 @@ impl Workspace {
     fn tab_showing(&self, loc: &Location, cx: &App) -> Option<usize> {
         let shows = |t: &Tab| std::iter::once(&t.left).chain(t.right.as_ref()).any(|v| v.read(cx).location() == loc);
         if self.tabs.get(self.active).is_some_and(shows) { Some(self.active) } else { self.tabs.iter().position(shows) }
+    }
+
+    fn open_folder_pane(&self, path: &std::path::Path, cx: &App) -> Option<(usize, bool)> {
+        if self.picker.is_some() {
+            return None;
+        }
+        let find = |(ix, tab): (usize, &Tab)| {
+            let matches = |right| {
+                let view = if right { tab.right.as_ref() } else { Some(&tab.left) };
+                view.is_some_and(|v| matches!(v.read(cx).location(), Location::Path(p) if same_launch_folder(p, path)))
+            };
+            [tab.right_active, !tab.right_active].into_iter().find(|&right| matches(right)).map(|right| (ix, right))
+        };
+        self.tabs.get(self.active).and_then(|tab| find((self.active, tab)))
+            .or_else(|| self.tabs.iter().enumerate().find_map(find))
     }
 
     pub fn open_tab(&mut self, loc: Location, window: &mut Window, cx: &mut Context<Self>) {
@@ -7233,9 +7287,38 @@ impl Render for Workspace {
                 }
             }))
             .on_action(cx.listener(|this, _: &ViewFile, _, cx| {
-                if this.picker.is_none() && this.active_tab().read(cx).preview_target().is_some() {
-                    this.toggle_quick_look(cx);
+                if this.picker.is_some() {
+                    return;
                 }
+                let Some((path, entry)) = this.active_tab().read(cx).preview_target() else { return };
+                #[cfg(target_os = "windows")]
+                if !entry.is_dir() && !rf_win::ftp::is_ftp(&path) {
+                    let check = path.clone();
+                    let work = cx.background_spawn(async move {
+                        if !rf_win::shell::has_user_open_choice(&check) || !check.is_file() {
+                            return false;
+                        }
+                        if let Err(error) = rf_win::shell::open(&check) {
+                            log::warn!("F3: could not open {check:?}: {error:#}");
+                        }
+                        true
+                    });
+                    cx.spawn(async move |this, cx| {
+                        if !work.await {
+                            let _ = this.update(cx, |this, cx| {
+                                if this.picker.is_none()
+                                    && this.active_tab().read(cx).preview_target().is_some_and(|(current, _)| current == path)
+                                {
+                                    this.toggle_quick_look(cx);
+                                }
+                            });
+                        }
+                    }).detach();
+                    return;
+                }
+                #[cfg(not(target_os = "windows"))]
+                let _ = (path, entry);
+                this.toggle_quick_look(cx);
             }))
             .on_action(cx.listener(|this, _: &MoveOrRename, window, cx| {
                 if this.picker.is_none() {

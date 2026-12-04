@@ -185,6 +185,19 @@ pub fn islands_with(work: Rect, scale: f32, widths: Widths, side_height: f32) ->
     Islands { left, middle, right }
 }
 
+/// The three interactive surfaces of a continuous bar, in the edge's logical axes.
+pub fn bar_sections(work: Rect, scale: f32, widths: Widths) -> Islands {
+    let middle = islands_with(work, scale, widths, MIDDLE_HEIGHT).middle;
+    let start = middle.left.clamp(work.left, work.right);
+    let end = middle.right.clamp(start, work.right);
+    let top = work.bottom - reserved_thickness(scale);
+    Islands {
+        left: Rect::new(work.left, top, start, work.bottom),
+        middle: Rect::new(start, top, end, work.bottom),
+        right: Rect::new(end, top, work.right, work.bottom),
+    }
+}
+
 /// Place the three islands along an edge. Widths are lengths along that edge.
 pub fn islands_on_edge(work: Rect, scale: f32, widths: Widths, side_height: f32, edge: DockEdge) -> Islands {
     let layout = islands_with(edge_axes(work, edge), scale, widths, side_height);

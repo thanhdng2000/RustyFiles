@@ -871,6 +871,7 @@ impl Render for RightIsland {
             .child(
             h_flex()
                 .size_full()
+                .when(cx.global::<crate::settings::Settings>().dock_style == crate::settings::DockStyle::Win11, |d| d.justify_end())
                 .when(!vertical, |d| d.px(px(plan::SIDE_PAD * k))).when(vertical, |d| d.flex_col().py(px(plan::SIDE_PAD * k)))
                 .items_center()
                 .children(tray)

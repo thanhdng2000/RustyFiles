@@ -28,9 +28,18 @@ use crate::theme::Palette;
 /// The slider's id among the app's sliders (the HyperGlass ones are 0..=4).
 pub(crate) const SLIDER_ID: usize = 5;
 
-/// The control of the size row: slider, percentage, "Sıfırla".
+pub(crate) fn display_value(s: &Settings, value: DockSizePref) -> String {
+    if s.dock_style == crate::settings::DockStyle::Win11 {
+        let scale = value.factor() / 3.0;
+        format!("{} px", rf_win::dock::layout::reserved_thickness(scale))
+    } else {
+        value.percent_text(crate::i18n::is_tr())
+    }
+}
+
+/// The control of the size row: slider, size readout and reset.
 pub(crate) fn control(p: &Palette, s: &Settings, cx: &mut App) -> AnyElement {
-    let value = s.dock_size;
+    let value = s.dock_style_size();
     let focus = hg_focus(cx, SLIDER_ID);
     let dragging = slider_dragged(cx, SLIDER_ID);
     let slider = slider_for(spec(), p, value.position(), focus, dragging);
@@ -38,7 +47,7 @@ pub(crate) fn control(p: &Palette, s: &Settings, cx: &mut App) -> AnyElement {
         .gap_3()
         .items_center()
         .child(slider)
-        .child(div().w(px(44.)).flex_shrink_0().text_right().text_sm().text_color(p.text_secondary).child(value.percent_text(crate::i18n::is_tr())))
+        .child(div().w(px(44.)).flex_shrink_0().text_right().text_sm().text_color(p.text_secondary).child(display_value(s, value)))
         .child(button("dock-size-reset", p, t!("Sıfırla"), |_, cx| reset(cx)))
         .into_any_element()
 }
@@ -50,7 +59,7 @@ fn spec() -> SliderSpec {
         max: live::POSITIONS,
         // Shift and Page Up / Down move by %20
         big: 4,
-        get: Rc::new(|cx| cx.global::<Settings>().dock_size.position()),
+        get: Rc::new(|cx| cx.global::<Settings>().dock_style_size().position()),
         apply: Rc::new(|position, cx| step(DockSizePref::at_position(position), cx)),
         release: Some(Rc::new(released)),
     }
@@ -58,29 +67,30 @@ fn spec() -> SliderSpec {
 
 /// One step of the slider: the size is set (the file follows once the steps settle) and the dock is told at once.
 fn step(size: DockSizePref, cx: &mut App) {
-    if cx.global::<Settings>().dock_size == size {
+    if cx.global::<Settings>().dock_style_size() == size {
         return;
     }
-    settings::update_live(cx, |s| s.dock_size = size);
+    settings::update_live(cx, |s| s.set_dock_style_size(size));
     send(size.permille(), false, cx);
 }
 
 /// The slider was let go: whatever size it rests at is final.
 fn released(cx: &mut App) {
-    let size = cx.global::<Settings>().dock_size;
+    let size = cx.global::<Settings>().dock_style_size();
     send(size.permille(), true, cx);
 }
 
 /// "Sıfırla": back to %100 (and final at once). At %100 already there is nothing to go back to: a click then sends nothing, so
 /// repeated clicks do not make the dock redo its band and its icons each time.
 fn reset(cx: &mut App) {
-    if !reset_does_anything(cx.global::<Settings>().dock_size) {
-        return;
-    }
-    step(DockSizePref::default(), cx);
+    let s = cx.global::<Settings>();
+    let default = if s.dock_style == crate::settings::DockStyle::Win11 { DockSizePref::at_position(0) } else { DockSizePref::default() };
+    if s.dock_style_size() == default { return; }
+    step(default, cx);
     released(cx);
 }
 
+#[cfg(test)]
 fn reset_does_anything(current: DockSizePref) -> bool {
     current != DockSizePref::default()
 }

@@ -1,4 +1,4 @@
-﻿//! The middle island, the dock itself: the apps pinned to the Windows taskbar in the taskbar's order, then the other running apps,
+//! The middle island, the dock itself: the apps pinned to the Windows taskbar in the taskbar's order, then the other running apps,
 //! a thin separator, the Recycle Bin and the Downloads folder. Icons are 44 px at rest. With the pointer over the dock they grow like
 //! the Mac's dock (`rf_win::dock::magnify`): by a smooth bell of the distance from the pointer to each icon's rest centre, up to 1.55
 //! times for the one under it (a setting: off / subtle 1.25 / full 1.55), standing on one baseline so they grow UP, over the glass's top
@@ -451,7 +451,7 @@ impl MiddleIsland {
         let env = host::env_on(self.mon, cx);
         let scale = env.unit();
         // the sizes the icons are kept at: the rest size, the peak of the magnification in force, the steps between
-        let peak = cx.global::<Settings>().dock_magnify.strength().peak();
+        let peak = cx.global::<Settings>().dock_effective_magnify().strength().peak();
         if self.scale_changed(cx) || peak > self.levels_peak + 0.001 {
             // the bitmaps were made for another unit (the monitor's scale or the dock's size changed) or for a weaker magnification:
             // ask again for all of them, and keep drawing the old ones until the new arrive
@@ -1214,7 +1214,7 @@ impl Render for MiddleIsland {
         let u = move |v: f32| px(v * k);
         // the palette follows the tone (what is behind the glass), the fill below it is the island's own while the glass is not running
         let (pal, fallback) = super::host::frame_palette(&self.glass, window);
-        let strength = cx.global::<Settings>().dock_magnify.strength();
+        let strength = cx.global::<Settings>().dock_effective_magnify().strength();
         // (a file drag that ended or left the window without a drop on an icon: the magnification it held goes)
         if self.drag_over && !cx.has_active_drag() {
             self.drag_over = false;
@@ -1574,7 +1574,7 @@ impl Render for MiddleIsland {
                             super::thin::pointer_on_island(mon, cx);
                             return;
                         }
-                        let strength = cx.global::<Settings>().dock_magnify.strength();
+                        let strength = cx.global::<Settings>().dock_effective_magnify().strength();
                         // (dock units from the rest island's left edge)
                         let k = host::size_on(mon, cx);
                         // (the pointer is on the dock: a thin dock grows now, not at the next look at the cursor)
@@ -1601,7 +1601,7 @@ impl Render for MiddleIsland {
                             return;
                         }
                         me.drag_over = true;
-                        let strength = cx.global::<Settings>().dock_magnify.strength();
+                        let strength = cx.global::<Settings>().dock_effective_magnify().strength();
                         let k = host::size_on(mon, cx);
                         super::thin::pointer_on_island(mon, cx);
                         let (p, margin) = if vertical { (ev.event.position.y, 1) } else { (ev.event.position.x, 0) };

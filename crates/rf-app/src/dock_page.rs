@@ -166,6 +166,20 @@ pub(crate) fn entries() -> Vec<Entry> {
             Control::Switch(|s| s.dock_enabled, |s, v| s.dock_enabled = v),
         ),
         e(
+            "dock-style",
+            "dock_style",
+            General,
+            Needs::Nothing,
+            L::PanelBottom,
+            t!("Dock style"),
+            Some(t!("Choose floating glass islands or a full-width solid bar. Pinned apps are shared.")),
+            Control::Pick(
+                |s| u8::from(s.dock_style == crate::settings::DockStyle::Win11),
+                |s, v| s.dock_style = if v == 1 { crate::settings::DockStyle::Win11 } else { crate::settings::DockStyle::Rustyfiles },
+                || vec![(0, "RustyFiles".into()), (1, "Win11".into())],
+            ),
+        ),
+        e(
             "dock-reserve",
             "dock_reserve",
             General,
@@ -613,7 +627,17 @@ fn row(p: &Palette, s: &Settings, e: &Entry, slider: Option<AnyElement>) -> AnyE
         _ => live_control(p, s, e),
     };
     // (the card notes its title and description for the Settings search, usable or not)
-    let body = card_body(p, e.icon, e.title.into(), desc.map(Into::into), Some(control));
+    let (title, desc) = if is_size && s.dock_style == crate::settings::DockStyle::Win11 {
+        let title = if s.dock_position == crate::settings::DockPosition::Bottom {
+            t!("Taskbar height")
+        } else {
+            t!("Taskbar width")
+        };
+        (title, Some(t!("Resize the taskbar and its icons together. The value is in logical pixels.").to_owned()))
+    } else {
+        (e.title, desc)
+    };
+    let body = card_body(p, e.icon, title.into(), desc.map(Into::into), Some(control));
     // (the opacity is the card's own: it reaches the icon, the texts and the control)
     let body = if state == RowState::Inert { body.opacity(0.55) } else { body };
     shell(p)
@@ -758,7 +782,7 @@ fn inert_control(p: &Palette, s: &Settings, e: &Entry) -> AnyElement {
                 )
                 .into_any_element()
         }
-        Control::Size(get, _) => label(get(s).percent_text(crate::i18n::is_tr())),
+        Control::Size(..) => label(crate::dock::size_slider::display_value(s, s.dock_style_size())),
         Control::Magnify(get, _) => label(magnify_choices().into_iter().find(|(v, _)| *v == get(s)).map(|(_, l)| l).unwrap_or_default()),
         Control::Pick(get, _, choices) => label(choices().into_iter().find(|(v, _)| *v == get(s)).map(|(_, l)| l).unwrap_or_else(|| get(s).to_string())),
         Control::AppsWhere(get, _) => label(apps_where_choices().into_iter().find(|(v, _)| *v == get(s)).map(|(_, l)| l).unwrap_or_default()),
@@ -892,7 +916,7 @@ mod tests {
         assert_eq!(secs, Section::ALL.to_vec(), "an empty section would be a heading with nothing under it");
         // the sections hold what the page promises
         let ids = |sec: Section| g.iter().find(|(s, _)| *s == sec).map(|(_, v)| v.iter().map(|e| e.field).collect::<Vec<_>>()).unwrap();
-        assert_eq!(ids(Section::General), ["dock_enabled", "dock_reserve", "dock_position", "dock_size", "dock_side_tall", "dock_autohide", "dock_autohide_windows", "dock_opaque", "dock_adaptive_tone", "dock_performance", "dock_show_desktop", "dock_tray_compact", "dock_pins_left", "dock_labels", "dock_tray_two_rows", "dock_all_monitors", "dock_magnify", "dock_lively", "dock_lock_icons", "dock_corner_radius", "dock_preview_size", "dock_scroll_volume", "dock_start_grow"]);
+        assert_eq!(ids(Section::General), ["dock_enabled", "dock_style", "dock_reserve", "dock_position", "dock_size", "dock_side_tall", "dock_autohide", "dock_autohide_windows", "dock_opaque", "dock_adaptive_tone", "dock_performance", "dock_show_desktop", "dock_tray_compact", "dock_pins_left", "dock_labels", "dock_tray_two_rows", "dock_all_monitors", "dock_magnify", "dock_lively", "dock_lock_icons", "dock_corner_radius", "dock_preview_size", "dock_scroll_volume", "dock_start_grow"]);
         assert_eq!(ids(Section::Left), ["dock_own_start", "dock_start_recommended", "dock_search", "dock_search_hypersearch", "dock_weather_city"]);
         assert_eq!(ids(Section::Middle), ["dock_hover_previews", "dock_app_menu", "dock_thin_when_maximized", "dock_apps_where", "dock_hide_places", "dock_running_divider", "dock_ignored_apps"]);
         assert_eq!(ids(Section::Right), ["dock_own_control_centre", "dock_own_calendar", "dock_own_notifications", "dock_clock_seconds"]);

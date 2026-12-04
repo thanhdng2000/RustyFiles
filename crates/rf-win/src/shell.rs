@@ -111,6 +111,21 @@ pub fn open(path: &Path) -> anyhow::Result<()> {
     exec(path, None, None)
 }
 
+/// Whether the user has selected a persistent handler for this filename extension.
+/// The shell still resolves and invokes the effective handler, including packaged apps.
+pub fn has_user_open_choice(path: &Path) -> bool {
+    let Some(extension) = path.extension().and_then(|ext| ext.to_str()) else { return false };
+    if extension.is_empty() || extension.contains(['\\', '/']) {
+        return false;
+    }
+    let base = format!(r"Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\.{extension}");
+    [r"UserChoiceLatest\ProgId", "UserChoice"].iter().any(|sub| {
+        windows_registry::CURRENT_USER.open(format!(r"{base}\{sub}"))
+            .and_then(|key| key.get_string("ProgId"))
+            .is_ok_and(|id| !id.trim().is_empty())
+    })
+}
+
 /// Shows the shell's "Open with" chooser for `path`, and opens the file with the app picked there (with "Always" the app becomes the
 /// type's default). Modal: run it on the STA shell thread.
 ///

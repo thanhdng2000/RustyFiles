@@ -14,7 +14,7 @@
 | ↑ / ↓ trong hai khung | Di chuyển con trỏ dòng, giữ các mục đã đánh dấu. Hai khung quản lý lựa chọn riêng. |
 | Space / Esc | Space đánh dấu hoặc bỏ dấu dòng hiện tại. Esc bỏ dấu trong khung đang thao tác. |
 | `[..]` | Dòng điều hướng ở đầu mỗi khung thư mục, kể cả thư mục rỗng. Từ dòng đầu nhấn ↑, rồi Enter để lên thư mục cha. Có thể nhấp đúp. ↓ đi vào danh sách. Space không đánh dấu dòng này. Ở gốc ổ đĩa, lệnh Up của ứng dụng trở về Home. |
-| F3 / F4 | Xem nhanh hoặc mở bằng trình soạn thảo. Trong hai khung, dùng dòng được trỏ tới. |
+| F3 / F4 | F3 dùng ứng dụng Windows đã chọn qua Open with → Always cho đuôi tệp. Khi chưa đặt ứng dụng, F3 dùng Quick Look. F4 mở bằng trình soạn thảo. Trong hai khung, dùng dòng được trỏ tới. |
 | F5 / F6 | Sao chép hoặc di chuyển lựa chọn sang thư mục ở khung còn lại. F6 trong chế độ một khung đổi tên. |
 | F7 / F8 / Alt+F4 | Tạo thư mục, xóa theo cài đặt xác nhận, đóng cửa sổ. |
 | Tab / Shift+Tab | Xoay vòng thanh bên → khung trái → khung phải hoặc ngược lại. Khi thanh bên ẩn, chuyển giữa hai khung. |
@@ -23,6 +23,8 @@
 | Ctrl+F6 / Ctrl+R / Ctrl+PageDown | Chuyển thẳng giữa hai khung, làm mới, chuyển tab kế tiếp. |
 
 Thanh thao tác F3–F8 và Alt+F4 nằm ở đáy cửa sổ, hỗ trợ bấm chuột. Khi copy hoặc move gặp tên trùng, câu hỏi tự nhận focus. Dùng ←/→ chọn **Replace**, **Skip**, **Keep both** hoặc **Choose…**, rồi Enter. Sau khi xử lý, focus quay về vị trí trước đó nếu người dùng chưa chuyển sang chỗ khác.
+
+Khi nhận liên kết mở thư mục từ bên ngoài, RustyFiles tìm thư mục đó trong các tab và cả hai khung của mọi cửa sổ. Nếu tìm thấy, ứng dụng đưa cửa sổ lên trước và focus đúng tab/khung. Khi không tìm thấy, ứng dụng dùng cài đặt mở thư mục bên ngoài như trước.
 
 ## Vị trí mã
 
@@ -34,6 +36,10 @@ Thanh thao tác F3–F8 và Alt+F4 nằm ở đáy cửa sổ, hỗ trợ bấm 
 | `crates/rf-app/src/sidebar_tree.rs` | Focus cây và bật/tắt nhánh bằng Space. |
 | `crates/rf-app/src/transfer_view.rs`, `conflict_dialog.rs` | Focus câu hỏi xung đột và điều khiển bằng phím. |
 | `crates/rf-app/src/command_palette.rs` | Nhãn và gợi ý phím trong bảng lệnh. |
+
+## Kiểu dock
+
+Trong Settings → Dock → Dock style, chọn **RustyFiles** (mặc định) hoặc **Win11**. Cả hai dùng chung ứng dụng ghim, danh sách cửa sổ, Start, tìm kiếm và khay hệ thống. Win11 dùng dải nền đặc liền tới mép màn hình, ứng dụng ở giữa, khay hệ thống ở mép phải khi dock ở dưới, và tắt hiệu ứng phóng to, nảy biểu tượng. Quay lại RustyFiles khôi phục cách hiển thị theo các tùy chọn đã lưu. Phần tùy chọn nằm ở dock_page.rs, cấu hình ở settings.rs và giao diện chạy ở dock/host.rs.
 
 ## Đồng bộ, build và xác minh
 
