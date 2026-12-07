@@ -279,20 +279,46 @@ fn open_center(ops: &Entity<Ops>, window: &mut Window, cx: &mut App) {
     ops.update(cx, |o, cx| o.show_center(owner, cx));
 }
 
-const ANSWERS: [(&str, &str, Option<Resolve>); 4] = [
-    ("q-replace", "Değiştir", Some(Resolve::Replace)),
-    ("q-skip", "Atla", Some(Resolve::Skip)),
-    ("q-both", "İkisini de tut", Some(Resolve::KeepBoth)),
-    ("q-each", "Seç…", None),
-];
+/// What one of a question's answers does.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Answer {
+    Replace,
+    Skip,
+    KeepBoth,
+    AnotherName,
+    Each,
+}
+
+/// A question's answers, in their on-screen order, shared by the mouse and the keyboard (← / → and Enter). "Başka adla…" is
+/// there only when one item collides (discussion 1194); "Keep both" has the same place either way.
+fn answers(one: bool) -> Vec<(&'static str, &'static str, Answer)> {
+    let mut list = vec![
+        ("q-replace", t!("Değiştir"), Answer::Replace),
+        ("q-skip", t!("Atla"), Answer::Skip),
+        ("q-both", t!("İkisini de tut"), Answer::KeepBoth),
+    ];
+    if one {
+        list.push(("q-as", t!("Başka adla…"), Answer::AnotherName));
+    }
+    // the full list is the dialog's: opened here, in the window the click is in
+    list.push(("q-each", t!("Seç…"), Answer::Each));
+    list
+}
 const KEEP_BOTH: usize = 2;
 
-fn answer(ops: &Entity<Ops>, id: u64, choice: usize, window: &mut Window, cx: &mut App) {
-    let handle = window.window_handle();
-    ops.update(cx, |ops, cx| match ANSWERS[choice].2 {
-        Some(resolve) => ops.answer(id, resolve, cx),
-        None => ops.choose_each(id, handle, cx),
-    });
+fn answer(ops: &Entity<Ops>, id: u64, what: Answer, window: &mut Window, cx: &mut App) {
+    let resolve = match what {
+        Answer::Replace => Resolve::Replace,
+        Answer::Skip => Resolve::Skip,
+        Answer::KeepBoth => Resolve::KeepBoth,
+        Answer::AnotherName => return ask_name_for(ops, id, window, cx),
+        Answer::Each => {
+            let handle = window.window_handle();
+            ops.update(cx, |o, cx| o.choose_each(id, handle, cx));
+            return;
+        }
+    };
+    ops.update(cx, |o, cx| o.answer(id, resolve, cx));
 }
 
 /// A question takes keyboard focus once. On completion, focus goes back to
@@ -336,20 +362,24 @@ impl QuestionKeyboard {
         window.focus(&self.focus, cx);
     }
 
-    fn controls(&self, d: Stateful<Div>, id: u64, ops: &Entity<Ops>) -> Stateful<Div> {
+    fn controls(&self, d: Stateful<Div>, v: &OpView, ops: &Entity<Ops>) -> Stateful<Div> {
+        let id = v.id;
         if self.id != Some(id) {
             return d;
         }
+        let list = answers(v.question == Some(1));
         let choice = self.choice.clone();
         let ops = ops.clone();
         d.track_focus(&self.focus).on_key_down(move |event: &KeyDownEvent, window, cx| {
             if event.keystroke.modifiers.modified() {
                 return;
             }
+            let n = list.len();
+            let at = choice.get().min(n - 1);
             match event.keystroke.key.as_str() {
-                "left" => choice.set((choice.get() + ANSWERS.len() - 1) % ANSWERS.len()),
-                "right" => choice.set((choice.get() + 1) % ANSWERS.len()),
-                "enter" if !event.is_held => answer(&ops, id, choice.get(), window, cx),
+                "left" => choice.set((at + n - 1) % n),
+                "right" => choice.set((at + 1) % n),
+                "enter" if !event.is_held => answer(&ops, id, list[at].2, window, cx),
                 "enter" => {}
                 _ => return,
             }
@@ -364,13 +394,42 @@ impl QuestionKeyboard {
 }
 
 /// The same answers for mouse and keyboard, in their on-screen order.
-fn answer_buttons(ops: &Entity<Ops>, p: &Palette, id: u64, selected: Option<usize>) -> Vec<AnyElement> {
-    ANSWERS.iter().enumerate().map(|(index, &(name, label, _))| {
+fn answer_buttons(ops: &Entity<Ops>, p: &Palette, v: &OpView, selected: Option<usize>) -> Vec<AnyElement> {
+    let id = v.id;
+    let list = answers(v.question == Some(1));
+    let selected = selected.unwrap_or(KEEP_BOTH).min(list.len() - 1);
+    list.into_iter().enumerate().map(|(index, (name, label, what))| {
         let ops = ops.clone();
-        text_button((name, id as usize), p, crate::i18n::t(label), index == selected.unwrap_or(KEEP_BOTH), move |window, cx| {
-            answer(&ops, id, index, window, cx);
-        })
+        text_button((name, id as usize), p, label, index == selected, move |window, cx| answer(&ops, id, what, window, cx))
     }).collect()
+}
+
+/// "Başka adla…": the name of the item already there, filled in to be changed; the arriving item is kept beside it under the name
+/// given. A name that is not allowed or is taken is said in the dialog, which stays open.
+fn ask_name_for(ops: &Entity<Ops>, id: u64, window: &mut Window, cx: &mut App) {
+    let Some(there) = ops.read(cx).single_conflict(id) else { return };
+    let dir = there.parent().map(std::path::Path::to_path_buf).unwrap_or_default();
+    let name = there.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let ops = ops.clone();
+    crate::prompt::show(
+        t!("Başka adla"),
+        None,
+        Some((name, String::new())),
+        vec![
+            crate::prompt::Button::new(t!("Tamam"), crate::prompt::Kind::Primary, move |typed, _, cx| {
+                let typed = typed.unwrap_or_default().trim().to_string();
+                rf_core::rename::validate(&typed).map_err(|e| e.to_string())?;
+                if std::fs::symlink_metadata(dir.join(&typed)).is_ok() {
+                    return Err(t!("Bu adda bir öğe zaten var. Başka bir ad deneyin.").to_string());
+                }
+                ops.update(cx, |o, cx| o.answer(id, Resolve::As(typed), cx));
+                Ok(())
+            }),
+            crate::prompt::Button::cancel(),
+        ],
+        window,
+        cx,
+    );
 }
 
 fn question_text(v: &OpView) -> String {
@@ -463,7 +522,7 @@ pub(crate) fn strip(
         // the copy stands still until this is answered: an accent-tinted bar, not a status line like the others (issue 95: the
         // question went unseen and the copy "would not begin")
         return Some(
-            keyboard.controls(frame, id, ops)
+            keyboard.controls(frame, v, ops)
                 .bg(p.accent.opacity(0.14))
                 .border_1()
                 .border_color(p.accent.opacity(0.45))
@@ -473,7 +532,7 @@ pub(crate) fn strip(
                         .child(Icon::new(L::CircleAlert).size(px(14.)).text_color(p.accent))
                         .child(words(question_text(v), p.text)),
                 )
-                .children(answer_buttons(ops, p, v.id, keyboard.selected(v.id, window)))
+                .children(answer_buttons(ops, p, v, keyboard.selected(v.id, window)))
                 .child(cancel)
                 .into_any_element(),
         );
@@ -641,7 +700,11 @@ fn card(ops: &Entity<Ops>, p: &Palette, v: &OpView, keyboard: &QuestionKeyboard,
         }
         Stage::Result(Outcome::Done) => {
             let open = v.open_dest.clone().map(|dir| {
-                text_button(("card-open", id), p, t!("Hedefi aç"), false, move |_, cx| crate::workspace::route_ipc(dir.to_string_lossy().into_owned(), cx))
+                text_button(("card-open", id), p, t!("Hedefi aç"), false, move |_, cx| {
+                    // (after this window's own update: see `workspace::show_in_folder_from`)
+                    let dir = dir.clone();
+                    cx.defer(move |cx| crate::workspace::route_ipc(dir.to_string_lossy().into_owned(), cx));
+                })
             });
             let undo = v.can_undo.then(|| {
                 let ops = ops.clone();
@@ -661,10 +724,10 @@ fn card(ops: &Entity<Ops>, p: &Palette, v: &OpView, keyboard: &QuestionKeyboard,
         Stage::Result(Outcome::Cancelled) => shell
             .child(h_flex().gap_2().items_center().child(div().flex_1().min_w_0().child(title(L::CircleSlash, p.text_secondary, v.title.clone()))).child(dismiss))
             .child(div().text_xs().text_color(p.text_secondary).child(t!("İptal edildi"))),
-        Stage::Asking => keyboard.controls(shell, v.id, ops)
+        Stage::Asking => keyboard.controls(shell, v, ops)
             .child(h_flex().gap_2().items_center().child(div().flex_1().min_w_0().child(title(L::CircleAlert, p.accent, v.title.clone()))).child(cancel))
             .child(div().text_xs().text_color(p.text_secondary).child(question_text(v)))
-            .child(h_flex().gap_2().flex_wrap().children(answer_buttons(ops, p, v.id, keyboard.selected(v.id, window)))),
+            .child(h_flex().gap_2().flex_wrap().children(answer_buttons(ops, p, v, keyboard.selected(v.id, window)))),
         _ => running_card(ops, p, v, shell, cancel),
     }
 }
