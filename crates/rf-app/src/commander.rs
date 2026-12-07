@@ -14,6 +14,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use gpui_kit::KeyBinding;
 
 use crate::actions::*;
+use crate::t;
 
 gpui_kit::actions!(
     rustyfiles,
@@ -88,6 +89,62 @@ pub(crate) fn bindings() -> Vec<KeyBinding> {
     ]
 }
 
+
+/// The mode's keys as Settings lists them under the switch (shown on or off, so the list says what the switch would give). Each one
+/// is checked against the bindings: `bindings()` here, the defaults in `actions::bind`, and the question's own keys
+/// (`commander_transfer.rs`).
+pub(crate) fn key_list() -> [(&'static str, &'static str); 16] {
+    [
+        ("↑ / ↓", t!("İmleci taşı (işaretler kalır)")),
+        ("Space", t!("İşaretle / işareti kaldır")),
+        ("Esc", t!("İşaretleri temizle")),
+        ("Enter [..]", t!("Üst klasöre git")),
+        ("F3", t!("Görüntüle (Birlikte aç uygulaması ya da Hızlı Bakış)")),
+        ("F4", t!("Metin düzenleyicide düzenle")),
+        ("F5", t!("Diğer panele kopyala")),
+        ("F6", t!("Diğer panele taşı (tek panelde yeniden adlandır)")),
+        ("F7", t!("Yeni klasör")),
+        ("F8", t!("Sil")),
+        ("Alt+F4", t!("Kapat")),
+        ("Tab / Shift+Tab", t!("Kenar çubuğu → sol panel → sağ panel arasında gez")),
+        ("Ctrl+Tab", t!("Klasör ağacına geç")),
+        ("Ctrl+F6", t!("Panelleri değiştir")),
+        ("Ctrl+R", t!("Yenile")),
+        ("← / → + Enter", t!("Ad çakışması sorusunu yanıtla")),
+    ]
+}
+
+/// [`key_list`] drawn in two columns of "key  what it does" under the setting's words, in the description's small grey text.
+pub(crate) fn render_key_list(p: &crate::theme::Palette) -> gpui_kit::AnyElement {
+    use gpui_kit::component::{h_flex, v_flex};
+    use gpui_kit::*;
+    let keys = key_list();
+    let (left, right) = keys.split_at(keys.len().div_ceil(2));
+    let column = |rows: &[(&'static str, &'static str)]| {
+        v_flex().flex_1().min_w(px(220.)).gap_0p5().children(rows.iter().map(|(key, what)| {
+            h_flex()
+                .items_start()
+                .gap_2()
+                .child(div().w(px(104.)).flex_shrink_0().text_color(p.text).child(*key))
+                .child(div().flex_1().min_w_0().child(*what))
+        }))
+    };
+    // (indented to line up with the title, past the row's icon: 16 px padding + 18 px icon + 16 px gap)
+    h_flex()
+        .items_start()
+        .flex_wrap()
+        .gap_x_6()
+        .gap_y_0p5()
+        .pl(px(50.))
+        .pr_4()
+        .pb_3()
+        .text_xs()
+        .text_color(p.text_secondary)
+        .child(column(left))
+        .child(column(right))
+        .into_any_element()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -123,6 +180,13 @@ mod tests {
         for b in bindings() {
             let ctx = b.predicate().map(|p| p.to_string()).unwrap_or_default();
             assert!(ctx.contains("commander") || ctx.contains(SIDEBAR_CTX),"{} would act with the mode off", b.action().name());
+        }
+    }
+
+    #[test]
+    fn every_key_in_the_settings_list_has_its_english() {
+        for (key, what) in key_list() {
+            assert!(crate::i18n::english_of(what).is_some(), "{key}: no English for {what:?}");
         }
     }
 }
