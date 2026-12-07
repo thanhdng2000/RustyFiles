@@ -18,7 +18,8 @@ enum Answer {
 }
 
 /// A question's answers in upstream's on-screen order (`answer_buttons`): "Başka adla…" only when one item collides (discussion
-/// 1194). "Keep both" has the same place either way, and is the one picked first.
+/// 1194). "Replace" is first either way, and is the one picked first: the user wants Enter to overwrite (a held Enter still answers
+/// nothing, see `controls`).
 fn answers(one: bool) -> Vec<(&'static str, &'static str, Answer)> {
     let mut list = vec![
         ("q-replace", t!("Değiştir"), Answer::Replace),
@@ -31,7 +32,7 @@ fn answers(one: bool) -> Vec<(&'static str, &'static str, Answer)> {
     list.push(("q-each", t!("Seç…"), Answer::Each));
     list
 }
-const KEEP_BOTH: usize = 2;
+const FIRST_PICK: usize = 0;
 
 fn answer(ops: &Entity<Ops>, id: u64, what: Answer, window: &mut Window, cx: &mut App) {
     let resolve = match what {
@@ -60,7 +61,7 @@ pub(crate) struct QuestionKeyboard {
 
 impl QuestionKeyboard {
     pub(crate) fn new(cx: &mut App) -> Self {
-        Self { focus: cx.focus_handle(), previous: None, id: None, choice: Rc::new(Cell::new(KEEP_BOTH)) }
+        Self { focus: cx.focus_handle(), previous: None, id: None, choice: Rc::new(Cell::new(FIRST_PICK)) }
     }
 
     /// The question now shown (`None`: none). With the mode off no question takes the keyboard.
@@ -88,7 +89,7 @@ impl QuestionKeyboard {
             self.previous = window.focused(cx);
         }
         self.id = id;
-        self.choice.set(KEEP_BOTH);
+        self.choice.set(FIRST_PICK);
         window.focus(&self.focus, cx);
     }
 
@@ -140,14 +141,14 @@ impl QuestionKeyboard {
 #[cfg(test)]
 mod tests {
     // (named, not `super::*`: through the parent's glob, `test` would be gpui's macro instead of the standard one)
-    use super::{Answer, KEEP_BOTH, answers};
+    use super::{Answer, FIRST_PICK, answers};
 
     #[test]
-    fn the_keyboard_answers_are_upstreams_in_its_order_and_keep_both_is_first_picked() {
+    fn the_keyboard_answers_are_upstreams_in_its_order_and_replace_is_first_picked() {
         let names = |one| answers(one).into_iter().map(|(n, _, _)| n).collect::<Vec<_>>();
         assert_eq!(names(false), ["q-replace", "q-skip", "q-both", "q-each"]);
         assert_eq!(names(true), ["q-replace", "q-skip", "q-both", "q-as", "q-each"]);
-        assert_eq!(answers(false)[KEEP_BOTH].2, Answer::KeepBoth);
-        assert_eq!(answers(true)[KEEP_BOTH].2, Answer::KeepBoth);
+        assert_eq!(answers(false)[FIRST_PICK].2, Answer::Replace);
+        assert_eq!(answers(true)[FIRST_PICK].2, Answer::Replace);
     }
 }
