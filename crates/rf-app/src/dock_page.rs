@@ -33,6 +33,17 @@ pub(crate) enum Section {
 }
 
 impl Section {
+    /// The Settings sub-page a section's settings are on (each island its own, `settings_nav`).
+    pub(crate) fn sub(self) -> crate::settings_nav::Sub {
+        use crate::settings_nav::Sub;
+        match self {
+            Section::General => Sub::DockGeneral,
+            Section::Left => Sub::DockLeft,
+            Section::Middle => Sub::DockMiddle,
+            Section::Right => Sub::DockRight,
+        }
+    }
+
     pub(crate) const ALL: [Section; 4] = [Section::General, Section::Left, Section::Middle, Section::Right];
 
     pub(crate) fn title(self) -> &'static str {
@@ -663,6 +674,7 @@ pub(crate) fn page(p: &Palette, s: &Settings, size_slider: Option<AnyElement>) -
     let mut out: Vec<AnyElement> = vec![div().pb_1().text_sm().text_color(p.text_secondary).child(intro()).into_any_element()];
     let mut size_slider = size_slider;
     for (sec, rows) in grouped(&entries()) {
+        crate::settings_view::part_at(out.len(), sec.sub());
         out.push(section(p, sec.title_at(s.dock_position)));
         for e in rows {
             let slider = if matches!(e.control, Control::Size(..)) { size_slider.take() } else { None };
@@ -724,6 +736,8 @@ fn row(p: &Palette, s: &Settings, e: &Entry, slider: Option<AnyElement>) -> AnyE
     let body = if state == RowState::Inert { body.opacity(0.55) } else { body };
     shell(p)
         .child(body)
+        // (tokume_, Discord 2026-12-07: switched on to make a 4K screen's dock bigger, which is the size slider's job)
+        .when(e.id == "dock-side-tall", |d| d.child(note_line(p, t!("Dock'un tamamını büyütmek için Dock boyutu'nu kullanın."), false)))
         .when(state == RowState::Inert, |d| d.child(note_line(p, e.needs.reason(), false)))
         // under the one switch: what the risky parts do and how they end, then a part that could not start (the others go on)
         // (the two long notes wait behind "How it works": always open, they made the first card three paragraphs long, the user,

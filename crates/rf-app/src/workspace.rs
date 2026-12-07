@@ -791,7 +791,7 @@ pub fn route_ipc_shown(msg: String, cx: &mut App) -> bool {
     }
     // `rustyfiles --settings=<page>` while rustyfiles runs (the Dock's "Dock settings", its control centre)
     if let Some(page) = msg.strip_prefix(crate::settings_view::OPEN_PAGE_PREFIX) {
-        crate::settings_view::open_page(crate::settings_view::page_from_arg(page.trim()), cx);
+        crate::settings_view::open_place(crate::settings_nav::place_from_arg(page.trim()), cx);
         return show_settings(cx);
     }
     if let Some(file) = msg.strip_prefix(SELECT_HERE_PREFIX) {
@@ -4058,7 +4058,15 @@ impl Workspace {
         });
         match target {
             Some((handle, ws)) => {
-                self.close_tab(ix, window, cx);
+                if self.tabs.len() <= 1 {
+                    // the window's only tab went into another window: this one closes, whatever "When the last tab is closed" says
+                    // (set to Home it stayed open on Home, issue 1294)
+                    self.save_session(window, cx);
+                    Self::release_preview_host(window);
+                    window.remove_window();
+                } else {
+                    self.close_tab(ix, window, cx);
+                }
                 let _ = handle.update(cx, |_, w, cx| {
                     ws.update(cx, |t, cx| t.open_tab(loc, w, cx));
                     w.activate_window();
@@ -7253,6 +7261,13 @@ impl Render for Workspace {
                 .child(action("star-yes", t!("Yıldız ver"), true))
                 .child(action("star-no", t!("Bir daha gösterme"), false))
         });
+        // one suggestion at a time, when something on screen showed it would help (suggest.rs); never while a copy runs
+        let tip_strip = if self.picker.is_none() {
+            let busy = self.ops.read(cx).running() > 0;
+            crate::suggest::strip(&p, busy, cx)
+        } else {
+            None
+        };
         // now and then, a note from the author; its message changes each time it is answered
         let donate_strip = (self.picker.is_none() && crate::installer::donate_due(cx.global::<crate::settings::Settings>())).then(|| {
             let s = cx.global::<crate::settings::Settings>();
@@ -7840,6 +7855,7 @@ impl Render for Workspace {
                             }).child(main_row))
                             // the floating card of a running operation (Settings → Aktarım ilerlemesi → Yüzen kart)
                             .children(cards)
+                            .children(tip_strip)
                             .children(star_strip)
                             .children(donate_strip)
                             .when(show_statusbar, |d| d.child(status))

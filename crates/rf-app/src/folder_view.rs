@@ -872,6 +872,9 @@ pub struct FolderView {
     pub focus: FocusHandle,
     /// Re-select this name after the next load (e.g. after going up a level).
     reselect: Option<String>,
+    /// The List filled column by column scrolls sideways to this item once its columns are laid out for the folder now shown: a
+    /// Back put back only the up-and-down place, and in a folder wider than the window it landed at the first column (issue 1276).
+    list_reveal: Option<String>,
     /// A rename that is under way: the item's name on disk until now, and the name it is getting. Its row shows the NEW name from
     /// the moment the rename box closes. WHY (the old name flashed for a moment after the rename box closed): the rename itself is done off this thread and the list learns of it from the folder's watcher, so for a
     /// moment the row had nothing but the entry's old name to show. Taken away when the listing no longer holds the old name
@@ -1192,6 +1195,7 @@ impl FolderView {
             own_cols: None,
             focus: cx.focus_handle(),
             reselect: None,
+            list_reveal: None,
             menu_after_load: None,
             renamed: None,
             rename_after_load: false,
@@ -1345,12 +1349,23 @@ impl FolderView {
         if to == Location::RecycleBin {
             self.recycle = None; // fresh listing each visit
         }
+        // an archive browsed here: Windows' default app for archives can be rustyfiles too (a tip, once; suggest.rs)
+        if let Location::Path(path) = &to {
+            if crate::archive_view::may_be_archive_name(path) {
+                crate::suggest::wanted(crate::suggest::Tip::Archives, cx);
+            }
+        }
         self.history.navigate(to);
         self.filter.query.clear();
         self.load(cx);
     }
 
     pub fn back(&mut self, cx: &mut Context<Self>) {
+        // in Settings a sub-page goes back to its category's cards first (the tab's history has one place for all of Settings)
+        if *self.location() == Location::Settings && crate::settings_view::go_up(cx) {
+            cx.notify();
+            return;
+        }
         let from = self.location().clone();
         self.remember_scroll();
         if self.history.back().is_some() {
@@ -2815,6 +2830,9 @@ impl FolderView {
                     let strategy = if std::mem::take(&mut self.center_reselect) { ScrollStrategy::Center } else { ScrollStrategy::Nearest };
                     let line = self.scroll_line(vi);
                     self.scroll.scroll_to_item(line, strategy);
+                    if self.view_mode == ViewMode::Grid && self.grid_style == GridStyle::List {
+                        self.list_reveal = Some(name.clone());
+                    }
                 }
                 if std::mem::take(&mut self.rename_after_load) {
                     self.pending_rename = true;
@@ -4065,6 +4083,12 @@ impl FolderView {
                 c
             })
             .collect();
+        // the item a Back came back to, now that the columns are this folder's (`list_reveal`)
+        if let Some(name) = self.list_reveal.take()
+            && let Some(vi) = self.visible.iter().position(|&i| *self.entries[i as usize].name == *name)
+        {
+            self.reveal_list_column(vi);
+        }
         let total = x + LIST_PAD_LEFT;
         let off = -f32::from(base.offset().x);
         let width = if view.size.width > px(1.) { f32::from(view.size.width) } else { f32::from(self.content_width) };
@@ -4473,7 +4497,7 @@ impl FolderView {
                 }))
                 // a press anywhere else applies the new name, as in Explorer (issue 180)
                 .on_mouse_down_out(cx.listener(|this, _: &MouseDownEvent, window, cx| this.commit_rename_if_open(window, cx)))
-                .child(crate::text_menu::input(&inp).appearance(false).small().px_1().text_xs().text_center())
+                .child(crate::text_menu::input(&inp).appearance(false).small().px_1().text_xs().text_center().mt(px(-GRID_RENAME_LIFT)))
                 .into_any_element(),
             // a right-to-left name is split into its two lines here (issue 115: wrapped by GPUI, a long Persian name came out one
             // letter per line)
@@ -8083,6 +8107,8 @@ impl FolderView {
                 v_flex()
                     .p_6()
                     .gap_4()
+                    // what makes the most of rustyfiles, until closed (suggest.rs)
+                    .when(crate::suggest::quick_setup_shown(cx), |d| d.child(crate::suggest::quick_setup(p, avail, cx)).child(div().h_2()))
                     .when(shown("quick"), |d| d.child(section(t!("Hızlı Erişim"))).child(pinned_grid).child(div().h_2()))
                     .children(drive_sections)
                     .when(has_devices, |d| d.child(div().h_2()).child(section(t!("Cihazlar"))).child(device_grid))
@@ -8642,6 +8668,8 @@ const RENAME_INSET: f32 = 5.;
 /// How far the rename field is lifted: the kit's text field draws its line 2 px lower than the row draws the same name, so the
 /// name jumped down when F2 opened the box (issue 1146). Measured in Details (rows of 22 to 52 px), List and Columns.
 const RENAME_TEXT_LIFT: f32 = 2.;
+/// The same for the Grid's name box (smaller text, centred): measured 1 px (issue 1146, 1.1.4 still moved it down there).
+const GRID_RENAME_LIFT: f32 = 1.;
 
 /// The empty strip between the rows of the details list and the list's right edge (the preview pane, the other pane, the window).
 ///

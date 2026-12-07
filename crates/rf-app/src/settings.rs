@@ -881,6 +881,16 @@ pub struct Settings {
     pub donate_next_ms: i64,
     pub donate_never: bool,
     pub donate_seen: u32,
+    /// Quick setup on Home (`suggest`): closed with its ✕ (it is opened again from Settings › Genel), and the items that cannot
+    /// be read back and were clicked (the archives' default app is Windows' own choice).
+    pub quick_setup_closed: bool,
+    pub quick_setup_clicked: Vec<String>,
+    /// The tips' strip (`suggest`): all off, the tips answered either way, the ones something on screen asked for, and when the last
+    /// was answered (Unix ms; the next waits a day).
+    pub tips_off: bool,
+    pub tips_done: Vec<String>,
+    pub tips_waiting: Vec<String>,
+    pub tip_answered_ms: i64,
     /// The one-time move from "details" to "adaptive" (0.3.3) has been made.
     pub adaptive_offered: bool,
     pub show_extensions: bool,
@@ -1112,7 +1122,8 @@ pub struct Settings {
     pub recent_arrivals: bool,
     /// A folder's tab shows its whole path (smaller, cut at the end) instead of its name (issue 162).
     pub tab_shows_path: bool,
-    /// Explorer windows that other programs open are closed and their place opened here (issue 37). Off by default.
+    /// Explorer windows that other programs open are closed and their place opened here (issue 37). Off by default; a new install's
+    /// first start turns it on with the default file manager (`installer::first_start_defaults`).
     pub catch_explorer_windows: bool,
     /// A theme folder's name in `<settings folder>\themes` (colours and icons, issues 93 and 94); empty: none.
     pub theme_folder: String,
@@ -1566,6 +1577,12 @@ impl Default for Settings {
             donate_next_ms: 0,
             donate_never: false,
             donate_seen: 0,
+            quick_setup_closed: false,
+            quick_setup_clicked: Vec::new(),
+            tips_off: false,
+            tips_done: Vec::new(),
+            tips_waiting: Vec::new(),
+            tip_answered_ms: 0,
             adaptive_offered: false,
             show_extensions: true,
             keybindings: Default::default(),
