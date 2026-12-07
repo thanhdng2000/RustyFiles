@@ -30,6 +30,9 @@ mod address_cmd;
 // the bookmarks bar under the address bar (setting `bookmarks_bar`, issue 694)
 #[path = "bookmarks_bar.rs"]
 mod bookmarks_bar;
+// fork: Commander mode's part of the window (see commander.rs)
+#[path = "commander_workspace.rs"]
+mod commander_workspace;
 
 /// Payload while a pinned sidebar entry is dragged (reordering).
 #[derive(Clone)]
@@ -128,7 +131,7 @@ pub struct Workspace {
     places: Entity<Places>,
     images: Entity<ImageCache>,
     ops: Entity<crate::status_center::Ops>,
-    transfer_keyboard: crate::transfer_view::QuestionKeyboard,
+    commander: commander_workspace::CommanderState,
     preview: Entity<Preview>,
     preview_open: bool,
     /// Space: big preview of the focused item over the file list.
@@ -185,10 +188,6 @@ pub struct Workspace {
     sidebar_width_explorer_mode: bool,
     /// Icons only (RAIL_W wide); file dialogs start this way.
     sidebar_rail: bool,
-    sidebar_focus: FocusHandle,
-    sidebar_key_active: bool,
-    sidebar_cursor: Option<ElementId>,
-    sidebar_items: std::cell::RefCell<Vec<(ElementId, Location)>>,
     /// The full sidebar shown over the content while the pointer is on the rail (or on it).
     rail_peek: [bool; 2],
     /// The colour the window shows behind the rail (Mica's wallpaper tint), read off the screen
@@ -822,30 +821,15 @@ pub fn route_ipc_shown(msg: String, cx: &mut App) -> bool {
         None => (msg, false),
     };
     let (loc, select) = parse_launch(&msg);
-    let list = cx.try_global::<OpenWorkspaces>().map(|g| g.0.clone()).unwrap_or_default();
-    if let (Location::Path(path), None) = (&loc, &select) {
-        for (handle, ws) in list.iter().rev() {
-            let Some(ws) = ws.upgrade() else { continue };
-            let Some((ix, right)) = ws.read(cx).open_folder_pane(path, cx) else { continue };
-            if handle.update(cx, |_, window, cx| {
-                ws.update(cx, |w, cx| {
-                    // Set the pane before activating so the address and filter follow it.
-                    w.tabs[ix].right_active = right;
-                    w.activate(ix, window, cx);
-                    w.focus_file_pane(right, window, cx);
-                });
-                bring_launched_window_forward(window);
-            }).is_ok() {
-                crate::shell::desktop::open::mark("main: focused the already open folder tab");
-                return true;
-            }
-        }
+    // fork, Commander mode: a folder a tab already shows comes to the front there
+    if crate::commander::enabled() && commander_workspace::focus_open_folder(&loc, select.is_some(), cx) {
+        return true;
     }
     // (with "open folders from other programs in a new window" on, no window takes it as a tab: issue 77)
     let list = if cx.global::<crate::settings::Settings>().launch_in_new_window && !ours {
         Vec::new()
     } else {
-        list
+        cx.try_global::<OpenWorkspaces>().map(|g| g.0.clone()).unwrap_or_default()
     };
     for (handle, ws) in list.into_iter().rev() {
         let Some(ws) = ws.upgrade() else { continue };
@@ -858,7 +842,13 @@ pub fn route_ipc_shown(msg: String, cx: &mut App) -> bool {
         let ok = handle
             .update(cx, |_, window, cx| {
                 ws.update(cx, |w, cx| w.open_tab_selecting(target, sel, window, cx));
-                bring_launched_window_forward(window);
+                // In front, as Explorer's window comes: the request comes from another program (Win+E caught by the dock, the
+                // desktop, a download manager), so this program is not the one in front and a plain request to come forward was
+                // refused (issue 379). The switcher's way to the front tries harder and flashes the button at worst.
+                let hwnd = crate::look::window::hwnd_of(window);
+                if hwnd == 0 || rf_win::switcher::activate::activate(&mut rf_win::switcher::activate::Win32Ops, hwnd) == rf_win::switcher::activate::Outcome::Gone {
+                    window.activate_window();
+                }
             })
             .is_ok();
         if ok {
@@ -872,32 +862,6 @@ pub fn route_ipc_shown(msg: String, cx: &mut App) -> bool {
     let made = crate::open_main_window_in_front(start, cx).is_some();
     crate::shell::desktop::open::mark("main: a new window was made for the place");
     made
-}
-
-/// Compare folder paths without touching the filesystem or waking an offline drive.
-fn same_launch_folder(left: &std::path::Path, right: &std::path::Path) -> bool {
-    if rf_win::ftp::is_ftp(left) || rf_win::ftp::is_ftp(right) {
-        return left == right;
-    }
-    #[cfg(target_os = "windows")]
-    {
-        let mut right = right.components();
-        left.components().all(|part| {
-            right.next().is_some_and(|other| part.as_os_str().eq_ignore_ascii_case(other.as_os_str()))
-        }) && right.next().is_none()
-    }
-    #[cfg(not(target_os = "windows"))]
-    {
-        left == right
-    }
-}
-
-fn bring_launched_window_forward(window: &mut Window) {
-    // A request from another program can be denied foreground activation by Windows.
-    let hwnd = crate::look::window::hwnd_of(window);
-    if hwnd == 0 || rf_win::switcher::activate::activate(&mut rf_win::switcher::activate::Win32Ops, hwnd) == rf_win::switcher::activate::Outcome::Gone {
-        window.activate_window();
-    }
 }
 
 /// A file shown in its folder, selected, in a new tab of the window the request came from (`from`). When that window is no file
@@ -1217,7 +1181,7 @@ impl Workspace {
             places,
             images,
             ops,
-            transfer_keyboard: crate::transfer_view::QuestionKeyboard::new(cx),
+            commander: commander_workspace::CommanderState::new(cx),
             preview,
             quick_look: None,
             preview_open: prefs.preview_open,
@@ -1257,10 +1221,6 @@ impl Workspace {
             .clamp(SIDEBAR_MIN, SIDEBAR_MAX),
             sidebar_width_explorer_mode: prefs.windows_file_explorer_theme,
             sidebar_rail: prefs.sidebar_rail,
-            sidebar_focus: cx.focus_handle(),
-            sidebar_key_active: false,
-            sidebar_cursor: None,
-            sidebar_items: std::cell::RefCell::new(Vec::new()),
             rail_peek: [false; 2],
             rail_peek_bg: None,
             rail_peek_open: false,
@@ -1525,16 +1485,8 @@ impl Workspace {
         } else {
             Pane::List
         };
-        if !matches!(here, Pane::Address) && self.picker.is_none() && self.tabs[self.active].right.is_some() {
-            let in_sidebar = matches!(here, Pane::Tree) || self.sidebar_focus.is_focused(window);
-            let right = self.tabs[self.active].right_active;
-            if in_sidebar {
-                self.focus_file_pane(!forward, window, cx);
-            } else if self.sidebar_visible() && right == forward {
-                self.focus_sidebar(window, cx);
-            } else {
-                self.focus_file_pane(!right, window, cx);
-            }
+        // fork, Commander mode: with two panes Tab goes round the sidebar and both panes
+        if crate::commander::enabled() && self.commander_cycle(matches!(here, Pane::Tree), matches!(here, Pane::Address), forward, window, cx) {
             return;
         }
         match next_pane(here, forward, tree.is_some(), picker.is_some()) {
@@ -1571,65 +1523,6 @@ impl Workspace {
         }
     }
 
-    fn focus_other_file_pane(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.focus_file_pane(!self.tabs[self.active].right_active, window, cx);
-    }
-
-    fn focus_file_pane(&mut self, right: bool, window: &mut Window, cx: &mut Context<Self>) {
-        self.set_active_pane(right, cx);
-        self.focus_active(window, cx);
-        if self.tabs[self.active].right.is_some() {
-            self.active_tab().clone().update(cx, |view, cx| view.keyboard_entered(cx));
-        }
-    }
-
-    fn sidebar_visible(&self) -> bool {
-        let width = if self.sidebar_rail { RAIL_W } else { self.sidebar_w };
-        self.sidebar_open && self.compact.is_none() && self.viewport_w >= width + 380.0
-    }
-
-    fn focus_sidebar(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.sidebar_cursor.is_none() {
-            self.sidebar_cursor = self.sidebar_items.borrow().first().map(|(id, _)| id.clone());
-        }
-        window.focus(&self.sidebar_focus, cx);
-        cx.notify();
-    }
-
-    fn sidebar_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.sidebar_focus.is_focused(window) || event.keystroke.modifiers.modified() {
-            return;
-        }
-        let key = event.keystroke.key.as_str();
-        let target = {
-            let items = self.sidebar_items.borrow();
-            if items.is_empty() {
-                return;
-            }
-            let current = self.sidebar_cursor.as_ref().and_then(|cursor| items.iter().position(|(id, _)| id == cursor));
-            match key {
-                "up" | "down" => {
-                    let next = match (current, key) {
-                        (Some(i), "up") => i.saturating_sub(1),
-                        (Some(i), _) => (i + 1).min(items.len() - 1),
-                        (None, "up") => items.len() - 1,
-                        (None, _) => 0,
-                    };
-                    self.sidebar_cursor = Some(items[next].0.clone());
-                    None
-                }
-                "enter" if !event.is_held => Some(items[current.unwrap_or(0)].1.clone()),
-                "enter" => None,
-                _ => return,
-            }
-        };
-        if let Some(target) = target {
-            self.navigate(target, window, cx);
-        }
-        cx.stop_propagation();
-        cx.notify();
-    }
-
     pub(crate) fn focus_active(&self, window: &mut Window, cx: &mut Context<Self>) {
         let fh = self.active_tab().read(cx).focus.clone();
         window.focus(&fh, cx);
@@ -1652,20 +1545,11 @@ impl Workspace {
                         _ => None,
                     };
                     if let Some(dest) = dest {
-                        let kind = *kind;
-                        let title = match kind {
-                            rf_win::fileops::Transfer::Copy => t!("Diğer panele kopyala"),
-                            rf_win::fileops::Transfer::Move => t!("Diğer panele taşı"),
-                        };
-                        let message = format!("{} ({})\n\n{}: {}", title, paths.len(), t!("Hedef"), dest.display());
-                        let answer = crate::prompt::ask(title, message, window, cx);
-                        let sources = paths.clone();
-                        let handle = window.window_handle();
-                        cx.spawn(async move |_, cx| {
-                            if answer.await.unwrap_or(false) {
-                                let _ = handle.update(cx, |_, _, cx| crate::status_center::transfer(cx, kind, sources, dest));
-                            }
-                        }).detach();
+                        if crate::commander::enabled() {
+                            this.commander_confirm_transfer(*kind, paths.clone(), dest, window, cx);
+                        } else {
+                            crate::status_center::transfer(cx, *kind, paths.clone(), dest);
+                        }
                     }
                 }
             }
@@ -1781,21 +1665,6 @@ impl Workspace {
     fn tab_showing(&self, loc: &Location, cx: &App) -> Option<usize> {
         let shows = |t: &Tab| std::iter::once(&t.left).chain(t.right.as_ref()).any(|v| v.read(cx).location() == loc);
         if self.tabs.get(self.active).is_some_and(shows) { Some(self.active) } else { self.tabs.iter().position(shows) }
-    }
-
-    fn open_folder_pane(&self, path: &std::path::Path, cx: &App) -> Option<(usize, bool)> {
-        if self.picker.is_some() {
-            return None;
-        }
-        let find = |(ix, tab): (usize, &Tab)| {
-            let matches = |right| {
-                let view = if right { tab.right.as_ref() } else { Some(&tab.left) };
-                view.is_some_and(|v| matches!(v.read(cx).location(), Location::Path(p) if same_launch_folder(p, path)))
-            };
-            [tab.right_active, !tab.right_active].into_iter().find(|&right| matches(right)).map(|right| (ix, right))
-        };
-        self.tabs.get(self.active).and_then(|tab| find((self.active, tab)))
-            .or_else(|| self.tabs.iter().enumerate().find_map(find))
     }
 
     /// A folder opened in a new tab from outside the file list (the sidebar, the folder tree, the address bar, a bookmark), by a
@@ -4614,7 +4483,7 @@ impl Workspace {
                         .when(shelf_on, |d| d.bg(p.selection))
                         .into_any_element()
                 }),
-                "refresh" => extra("refresh").then(|| cmd("cb-refresh", L::RotateCw, "Yenile  (Ctrl+R)", true, look("refresh"), cx, |_, w, cx| w.dispatch_action(Box::new(Refresh), cx)).into_any_element()),
+                "refresh" => extra("refresh").then(|| cmd("cb-refresh", L::RotateCw, crate::commander::key_label("Yenile  (F5)", "Yenile  (Ctrl+R)"), true, look("refresh"), cx, |_, w, cx| w.dispatch_action(Box::new(Refresh), cx)).into_any_element()),
                 // (off unless asked for; issue 258: "keep the Repeat/Undo button visible in the navigation bar")
                 // (greyed while there is nothing to undo or redo, as the "..." menu's rows are: issue 414)
                 "undo" => extra("undo").then(|| cmd("cb-undo", L::Undo2, "Geri al  (Ctrl+Z)", can_undo, look("undo"), cx, |_, w, cx| w.dispatch_action(Box::new(Undo), cx)).into_any_element()),
@@ -5027,8 +4896,8 @@ impl Workspace {
         cx: &mut Context<Self>,
         theme_names: &'static [&'static str],
     ) -> impl IntoElement + use<> {
-        self.sidebar_items.borrow_mut().push((id.clone(), target.clone()));
-        let keyboard_cursor = self.sidebar_key_active && self.sidebar_cursor.as_ref() == Some(&id);
+        // fork, Commander mode: the row joins the sidebar's keyboard walk
+        let keyboard_cursor = crate::commander::enabled() && self.commander_sidebar_row(&id, &target);
         let target2 = target.clone();
         let target3 = target.clone();
         let drop_dir = target.path().map(Path::to_path_buf);
@@ -5181,9 +5050,7 @@ impl Workspace {
             })
             .relative()
             .when(fluent, |d| d.bg(p.selection).child(theme::selection_pill(p)))
-            .when(keyboard_cursor, |d| {
-                d.child(div().absolute().inset_0().rounded(theme::RADIUS_SM).border_1().border_color(p.accent))
-            })
+            .when(keyboard_cursor, |d| d.child(div().absolute().inset_0().rounded(theme::RADIUS_SM).border_1().border_color(p.accent)))
             // while the row moves (the sidebar scrolls) the scene paints the pill itself: the engine's lens would trail the row
             .when(lens_key.is_some() && crate::glass::lens_phase(self.glass_hwnd, crate::glass::SLOT_SIDEBAR) != crate::glass::LensPhase::Rest, |d| {
                 d.child(crate::glass::lens_stand_in(p.dark, 32.))
@@ -5371,7 +5238,7 @@ impl Workspace {
     }
 
     fn render_sidebar(&mut self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        self.sidebar_items.get_mut().clear();
+        self.commander_sidebar_begin();
         let changes = crate::addons::CHANGES.load(std::sync::atomic::Ordering::Relaxed);
         if changes != self.hd_seen {
             self.hd_seen = changes;
@@ -5837,7 +5704,6 @@ impl Workspace {
             cx,
             &["user-trash"],
         )));
-        let settings_on_bar = cx.global::<crate::settings::Settings>().toolbar_extra.iter().any(|k| k == "settings");
         let settings = self.sidebar_item(
             "sb-settings".into(),
             L::Settings,
@@ -5852,10 +5718,9 @@ impl Workspace {
             &[],
         );
         // Files: Settings stays at the bottom of the sidebar, under a divider (unless it is a button of its own, in the address row)
+        let settings_on_bar = cx.global::<crate::settings::Settings>().toolbar_extra.iter().any(|k| k == "settings");
         v_flex()
-            .track_focus(&self.sidebar_focus)
-            .key_context(SIDEBAR_CTX)
-            .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| this.sidebar_key(event, window, cx)))
+            .when(crate::commander::enabled(), |d| self.commander_sidebar_keys(d, cx))
             .w(px(if self.sidebar_rail { RAIL_W } else { self.sidebar_w }))
             .h_full()
             .when(explorer_look, |d| d.bg(p.sidebar_bg))
@@ -5955,62 +5820,6 @@ impl Workspace {
             })
     }
 
-    fn render_file_actions(&self, p: Palette, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let view = self.active_tab().read(cx);
-        let has_selection = !view.selection_paths().is_empty();
-        let pointed = view.preview_target();
-        let can_preview = pointed.is_some();
-        let can_create = view.location().path().is_some_and(|path| crate::archive_view::split(path).is_none());
-        let has_other_pane = self.tabs[self.active].right.is_some();
-        let can_edit = if has_other_pane { pointed.is_some_and(|(_, entry)| !entry.is_dir()) } else { has_selection };
-        let actions: [(&str, &str, bool, Option<Box<dyn Action>>); 7] = [
-            ("F3", t!("Hızlı Bakış"), can_preview, Some(Box::new(ViewFile))),
-            ("F4", t!("Metin düzenleyici (F4)").trim_end_matches(" (F4)"), can_edit, Some(Box::new(EditFiles))),
-            ("F5", t!("Kopyala"), has_selection && has_other_pane, Some(Box::new(CopyToOtherPane))),
-            ("F6", if has_other_pane { t!("Diğer panele taşı") } else { t!("Yeniden adlandır") }, has_selection, Some(Box::new(MoveOrRename))),
-            ("F7", t!("Yeni klasör"), can_create, Some(Box::new(NewFolder))),
-            ("F8", t!("Sil"), has_selection, Some(Box::new(DeleteItems))),
-            ("Alt+F4", t!("Kapat"), true, None),
-        ];
-        h_flex()
-            .w_full()
-            .h(px(32.))
-            .flex_shrink_0()
-            .px_2()
-            .gap_1()
-            .border_t_1()
-            .border_color(p.border)
-            .bg(p.toolbar_bg)
-            .children(actions.into_iter().map(|(key, label, enabled, action)| {
-                h_flex()
-                    .id(key.to_owned())
-                    .flex_1()
-                    .min_w_0()
-                    .h_full()
-                    .gap_1()
-                    .px_1()
-                    .items_center()
-                    .justify_center()
-                    .rounded(theme::RADIUS_SM)
-                    .text_sm()
-                    .text_color(if enabled { p.text } else { p.text_tertiary })
-                    .child(div().flex_shrink_0().text_color(p.text_secondary).child(key.to_owned()))
-                    .child(div().truncate().child(label.to_owned()))
-                    .when(enabled, |button| {
-                        button.hover(|style| style.bg(p.hover)).active(|style| style.bg(p.pressed)).on_click(
-                            cx.listener(move |this, _: &ClickEvent, window, cx| {
-                                if let Some(action) = &action {
-                                    this.focus_active(window, cx);
-                                    window.dispatch_action(action.boxed_clone(), cx);
-                                } else {
-                                    rf_win::bench::post_close(crate::look::window::hwnd_of(window));
-                                }
-                            }),
-                        )
-                    })
-            }))
-    }
-
     fn render_statusbar(&mut self, p: &Palette, strip_bar_w: Option<f32>, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let tab = self.active_tab().read(cx);
         let count = tab.item_count();
@@ -6079,7 +5888,7 @@ impl Workspace {
                 ide: ide_button.is_some(),
                 update: matches!(crate::installer::state(), crate::installer::State::Ready(_)),
             };
-            crate::transfer_view::strip(&self.ops, p, rf_core::transfer::strip_room(bar_w, held), &mut self.transfer_keyboard, window, cx)
+            crate::transfer_view::strip(&self.ops, p, rf_core::transfer::strip_room(bar_w, held), &mut self.commander.transfer_keyboard, window, cx)
         });
         let perf = cx.global::<crate::settings::Settings>().show_perf_info;
         h_flex()
@@ -6384,7 +6193,7 @@ fn tooltip_text(id: &str) -> &'static str {
         "back" => t!("Geri  (Alt+←)"),
         "fwd" => t!("İleri  (Alt+→)"),
         "up" => t!("Üst klasör  (Alt+↑)"),
-        "refresh" => t!("Yenile  (Ctrl+R)"),
+        "refresh" => crate::commander::key_label(t!("Yenile  (F5)"), t!("Yenile  (Ctrl+R)")),
         "settings" => t!("Ayarlar"),
         "hidden" => t!("Gizli öğeleri göster/gizle  (Ctrl+H)"),
         "terminal" => t!("Terminalde aç"),
@@ -7099,12 +6908,10 @@ impl Render for Workspace {
         let filter_strip = self.render_filter_bar(&p, window, cx);
         // Adaptive layout (as Files does): a narrow window gives the list its room first by
         // hiding the preview, then the sidebar. The settings themselves are not changed.
+        const LIST_MIN: f32 = 380.;
         let side_w = if self.sidebar_rail { RAIL_W } else { self.sidebar_w };
-        let show_sidebar = self.sidebar_visible();
-        self.sidebar_key_active = show_sidebar && self.sidebar_focus.is_focused(window);
-        if !show_sidebar && self.sidebar_focus.is_focused(window) {
-            self.focus_active(window, cx);
-        }
+        let show_sidebar = self.sidebar_open && self.compact.is_none() && self.viewport_w >= side_w + LIST_MIN;
+        self.commander_sidebar_shown(show_sidebar, window, cx);
         // (at the right this is the old rule, `viewport_w >= preview_w + LIST_MIN + sidebar`; at the bottom the height decides)
         let preview_bottom = self.preview_at_bottom(cx);
         let side_used = if show_sidebar { side_w } else { 0. };
@@ -7219,10 +7026,10 @@ impl Render for Workspace {
         // (the status bar is the content panel's: the window less the sidebar when it is shown, and the panel's margin)
         let strip_bar_w = (surface == crate::transfer_view::Surface::Strip).then(|| (f32::from(window.viewport_size().width) - content_side_used - 10.0).max(0.0));
         if surface == crate::transfer_view::Surface::Nothing {
-            self.transfer_keyboard.sync(None, window, cx);
+            self.commander.transfer_keyboard.sync(None, window, cx);
         }
         let cards = (surface == crate::transfer_view::Surface::Card)
-            .then(|| crate::transfer_view::cards(&self.ops, &p, if show_statusbar { 44.0 } else { 12.0 }, &mut self.transfer_keyboard, window, cx))
+            .then(|| crate::transfer_view::cards(&self.ops, &p, if show_statusbar { 44.0 } else { 12.0 }, &mut self.commander.transfer_keyboard, window, cx))
             .flatten();
         let status = self.render_statusbar(&p, strip_bar_w, window, cx);
         let picker_footer = self.picker.clone().map(|pk| crate::picker::footer(self, &pk, &p, window, cx));
@@ -7610,13 +7417,8 @@ impl Render for Workspace {
                 }
             }))
             .on_action(cx.listener(|this, _: &FocusAddress, window, cx| this.begin_address_edit(window, cx)))
-            .on_action(cx.listener(|this, _: &FocusFolderTree, window, cx| {
-                if this.picker.is_none() && this.sidebar_visible() && this.active_tab().read(cx).focus.is_focused(window) {
-                    if !this.focus_tree_for_active_folder(window, cx) {
-                        this.focus_sidebar(window, cx);
-                    }
-                }
-            }))
+            // fork: Commander mode's own actions (F3, F6, Ctrl+Tab; see commander_workspace.rs)
+            .map(|d| Self::commander_actions(d, cx))
             .on_action(cx.listener(|this, _: &FocusNextPane, window, cx| this.cycle_focus(true, window, cx)))
             .on_action(cx.listener(|this, _: &FocusPrevPane, window, cx| this.cycle_focus(false, window, cx)))
             .on_action(cx.listener(|this, _: &TogglePreview, _, cx| {
@@ -7654,56 +7456,10 @@ impl Render for Workspace {
                     this.open_tab(Location::Path(d), window, cx);
                 }
             }))
-            .on_action(cx.listener(|this, _: &ViewFile, _, cx| {
-                if this.picker.is_some() {
-                    return;
-                }
-                let Some((path, entry)) = this.active_tab().read(cx).preview_target() else { return };
-                #[cfg(target_os = "windows")]
-                if !entry.is_dir() && !rf_win::ftp::is_ftp(&path) {
-                    let check = path.clone();
-                    let work = cx.background_spawn(async move {
-                        if !rf_win::shell::has_user_open_choice(&check) || !check.is_file() {
-                            return false;
-                        }
-                        if let Err(error) = rf_win::shell::open(&check) {
-                            log::warn!("F3: could not open {check:?}: {error:#}");
-                        }
-                        true
-                    });
-                    cx.spawn(async move |this, cx| {
-                        if !work.await {
-                            let _ = this.update(cx, |this, cx| {
-                                if this.picker.is_none()
-                                    && this.active_tab().read(cx).preview_target().is_some_and(|(current, _)| current == path)
-                                {
-                                    this.toggle_quick_look(cx);
-                                }
-                            });
-                        }
-                    }).detach();
-                    return;
-                }
-                #[cfg(not(target_os = "windows"))]
-                let _ = (path, entry);
-                this.toggle_quick_look(cx);
-            }))
-            .on_action(cx.listener(|this, _: &MoveOrRename, window, cx| {
-                if this.picker.is_none() {
-                    if this.tabs[this.active].right.is_some() {
-                        window.dispatch_action(Box::new(MoveToOtherPane), cx);
-                    } else {
-                        window.dispatch_action(Box::new(RenameItem), cx);
-                    }
-                }
-            }))
             .on_action(cx.listener(|this, _: &EditFiles, _, cx| {
-                let view = this.active_tab().read(cx);
-                let paths = if this.picker.is_none() && this.tabs[this.active].right.is_some() {
-                    view.preview_target().filter(|(_, entry)| !entry.is_dir()).map(|(path, _)| vec![path]).unwrap_or_default()
-                } else {
-                    view.selection_paths()
-                };
+                // (fork, Commander mode: with two panes F4 edits the pointed file)
+                let commander = crate::commander::enabled().then(|| this.commander_edit_paths(cx)).flatten();
+                let paths = commander.unwrap_or_else(|| this.active_tab().read(cx).selection_paths());
                 if !paths.is_empty() {
                     edit_in_text_editor(paths, cx.global::<crate::settings::Settings>().text_editor_path.clone());
                 }
@@ -7740,7 +7496,14 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &SearchTabs, window, cx| this.toggle_palette(crate::command_palette::PaletteMode::Tabs, window, cx)))
             .on_action(cx.listener(|this, _: &GoSettings, window, cx| this.navigate(Location::Settings, window, cx)))
             .on_action(cx.listener(|this, _: &GoRecycleBin, window, cx| this.navigate(Location::RecycleBin, window, cx)))
-            .on_action(cx.listener(|this, _: &SwitchPane, window, cx| this.focus_other_file_pane(window, cx)))
+            .on_action(cx.listener(|this, _: &SwitchPane, window, cx| {
+                if crate::commander::enabled() {
+                    return this.focus_other_file_pane(window, cx);
+                }
+                let r = !this.tabs[this.active].right_active;
+                this.set_active_pane(r, cx);
+                this.focus_active(window, cx);
+            }))
             .on_action(cx.listener(|this, _: &ViewDetails, _, cx| this.with_tab(cx, |v, cx| v.set_view_mode(ViewMode::Details, cx))))
             .on_action(cx.listener(|this, _: &ViewGrid, _, cx| this.with_tab(cx, |v, cx| v.set_view_mode(ViewMode::Grid, cx))))
             .on_action(cx.listener(|this, _: &ViewColumns, _, cx| this.with_tab(cx, |v, cx| v.set_view_mode(ViewMode::Columns, cx))))
@@ -7948,7 +7711,8 @@ impl Render for Workspace {
                     }),
             )
             .when(!windows_theme && !compact, |d| d.child(div().h(px(8.))))
-            .when(self.picker.is_none() && !matches!(self.active_tab().read(cx).location(), Location::Settings), |d| {
+            // fork, Commander mode: the F3–F8 bar
+            .when(crate::commander::enabled() && self.picker.is_none() && !matches!(self.active_tab().read(cx).location(), Location::Settings), |d| {
                 d.child(self.render_file_actions(p, cx))
             })
             // Last children = painted on top.

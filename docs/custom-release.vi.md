@@ -11,6 +11,8 @@ Bản hợp nhất kế tiếp dùng upstream 1.1.0 tại `f3179cfc`. Khi hành 
 
 ## Hành vi phải giữ
 
+Mọi hành vi dưới đây chỉ có khi bật **Settings → Files → Details view → Commander mode** (mặc định tắt; tìm "commander" trong Settings). Khi tắt, ứng dụng chạy y như upstream: F5 làm mới, F6 chuyển khung, Space mở Quick Look, không có dòng `[..]` hay thanh F3–F8.
+
 | Thao tác | Hành vi |
 | --- | --- |
 | ↑ / ↓ trong hai khung | Di chuyển con trỏ dòng, giữ các mục đã đánh dấu. Hai khung quản lý lựa chọn riêng. |
@@ -30,14 +32,27 @@ Khi nhận liên kết mở thư mục từ bên ngoài, RustyFiles tìm thư m�
 
 ## Vị trí mã
 
-| Tệp | Phần cần giữ khi hợp nhất |
+Logic Commander nằm trong các tệp riêng. Tệp upstream chỉ giữ các lời gọi ngắn (đánh dấu bằng chú thích `fork`), mỗi lời gọi kiểm tra `crate::commander::enabled()`.
+
+| Tệp riêng (không xung đột khi merge) | Nội dung |
 | --- | --- |
-| `crates/rf-app/src/actions.rs` | Đăng ký phím và action cho điều hướng, copy, move, xóa. |
-| `crates/rf-app/src/workspace.rs` | `cycle_focus`, `focus_sidebar`, `sidebar_key`, `render_file_actions`. |
-| `crates/rf-app/src/folder_view.rs` | Con trỏ độc lập với đánh dấu, `move_vertical`, `render_parent_row`, Space/Esc/Enter và trạng thái focus của dòng cha. |
-| `crates/rf-app/src/sidebar_tree.rs` | Focus cây và bật/tắt nhánh bằng Space. |
-| `crates/rf-app/src/transfer_view.rs`, `conflict_dialog.rs` | Focus câu hỏi xung đột và điều khiển bằng phím. |
-| `crates/rf-app/src/command_palette.rs` | Nhãn và gợi ý phím trong bảng lệnh. |
+| `crates/rf-app/src/commander.rs` | Cờ bật/tắt, các action `FocusFolderTree`/`ViewFile`/`MoveOrRename`, toàn bộ phím của chế độ (context `FolderView && commander` và `Sidebar`), nhãn phím, phím ←/→ của hộp hỏi trùng tên, test. |
+| `crates/rf-app/src/commander_workspace.rs` | Module con của `workspace.rs`: Tab/Shift+Tab/Ctrl+Tab, con trỏ thanh bên, thanh F3–F8, F3/F4/F6, câu hỏi trước F5/F6, tìm thư mục đã mở khi nhận liên kết ngoài. |
+| `crates/rf-app/src/folder_view/commander.rs` | Module con của `folder_view.rs`: con trỏ tách khỏi đánh dấu, dòng `[..]`, `move_vertical`. |
+| `crates/rf-app/src/commander_transfer.rs` | Module con của `transfer_view.rs`: bàn phím cho câu hỏi copy/move. |
+
+| Tệp upstream có lời gọi | Lời gọi |
+| --- | --- |
+| `settings.rs` | Trường `commander_mode` (mặc định tắt) và `commander::sync` trong `apply_side_effects`. |
+| `settings_view.rs`, `i18n_en.rs`, `locales/vi.json` | Công tắc ở Settings → Files → Details view và chữ TR/EN/VI. |
+| `actions.rs` | `bind_defaults(cx, crate::commander::bindings())` ở cuối `bind`. |
+| `workspace.rs` | Khai báo module, trường `commander`, các lời gọi trong `route_ipc_shown`, `cycle_focus`, chuyển tệp sang khung kia, thanh bên, thanh trạng thái, `EditFiles`, `SwitchPane`, thanh F3–F8. |
+| `folder_view.rs` | Trường `parent_row_focused`, các lời gọi `point_at`/`move_vertical`/`render_parent_row`/Space, context phím `commander::folder_context()`. |
+| `sidebar_tree.rs` | Space mở/thu nhánh, Tab rời cây khi có hai khung, `focus_tree_for_active_folder`. |
+| `transfer_view.rs` | Khai báo module, tham số `keyboard` cho `strip`/`cards`/`card`. |
+| `conflict_dialog.rs` | `commander::dialog_key`. |
+| `command_palette.rs` | `commander::key_label` cho Yenile/F5, Panel değiştir/F6, Diğer panele kopyala/F5. |
+| `rf-win/src/shell.rs` | `has_user_open_choice` (F3). |
 
 ## Kiểu dock
 

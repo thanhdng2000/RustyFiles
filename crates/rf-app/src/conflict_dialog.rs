@@ -149,23 +149,24 @@ impl ConflictView {
     }
 
     fn on_key(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        match ev.keystroke.key.as_str() {
+        // (fork: Commander mode reads ←/→ as ↑/↓ and swallows a held Enter, see `commander::dialog_key`)
+        match crate::commander::dialog_key(ev.keystroke.key.as_str(), ev.is_held) {
+            "" => {}
             "escape" if self.each => {
                 self.each = false;
                 cx.notify();
             }
             "escape" => self.answer(None, window, cx),
-            "enter" if ev.is_held => {}
             "enter" if self.each => {
                 let c = self.choice.clone();
                 self.answer(Some(c), window, cx);
             }
             "enter" => self.pick_big(self.hl, window, cx),
-            "right" | "down" if !self.each => {
+            "down" if !self.each => {
                 self.hl = (self.hl + 1) % BIG.len();
                 cx.notify();
             }
-            "left" | "up" if !self.each => {
+            "up" if !self.each => {
                 self.hl = (self.hl + BIG.len() - 1) % BIG.len();
                 cx.notify();
             }

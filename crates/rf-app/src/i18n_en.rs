@@ -966,6 +966,10 @@ pub const EN: &[(&str, &str)] = &[
     ("Uyarlanabilir", "Adaptive"),
     ("Azalan sırada", "Descending order"),
     ("Ayrıntılar görünümü", "Details view"),
+    // fork: Commander mode (commander.rs)
+    ("Commander modu", "Commander mode"),
+    ("İki panelli klavye düzeni: [..] satırı, işaretlerden ayrı imleç, F3–F8 çubuğu ve Tab ile odak gezintisi. Kapalıyken her şey özgün sürümdeki gibidir.", "Two-pane keyboard workflow: [..] row, cursor separate from marks, F3–F8 bar and Tab focus cycling. Off: everything works as in the original version."),
+    ("Yenile  (Ctrl+R)", "Refresh  (Ctrl+R)"),
     ("Ad sütunu her zaman görünür", "Name column is always visible"),
     ("Gizli öğeler", "Hidden items"),
     ("Korunan işletim sistemi dosyalarını göster", "Show protected operating system files"),

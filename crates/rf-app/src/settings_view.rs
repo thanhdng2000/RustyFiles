@@ -3414,6 +3414,14 @@ fn layout(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
         ),
         section(p, t!("Ayrıntılar görünümü")),
     ];
+    // fork: Commander mode (see commander.rs)
+    v.push(card(
+        p,
+        L::Keyboard,
+        t!("Commander modu"),
+        Some(t!("İki panelli klavye düzeni: [..] satırı, işaretlerden ayrı imleç, F3–F8 çubuğu ve Tab ile odak gezintisi. Kapalıyken her şey özgün sürümdeki gibidir.")),
+        sw("commander-mode", p, s.commander_mode, |s, v| s.commander_mode = v),
+    ));
     let c = s.columns.clone();
     let pp = *p;
     v.push(expander(

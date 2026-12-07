@@ -7,9 +7,7 @@
 //! square is 16 KB; the window never allocates the toolkit's window-sized path textures for it),
 //! the chart of the last minute is boxes, the bars are boxes.
 
-use std::cell::Cell;
 use std::collections::HashMap;
-use std::rc::Rc;
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
 
@@ -25,6 +23,11 @@ use crate::settings::TransferProgress;
 use crate::status_center::{OpPhase, OpView, Ops, RingState};
 use crate::t;
 use crate::theme::{self, Palette};
+
+// fork: Commander mode's keyboard for the copy question (see commander.rs)
+#[path = "commander_transfer.rs"]
+mod commander_transfer;
+pub(crate) use commander_transfer::QuestionKeyboard;
 
 /// "45,3 MB/sn" in the app's own size formatting.
 pub(crate) fn speed_text(bytes_per_sec: f64) -> String {
@@ -279,129 +282,35 @@ fn open_center(ops: &Entity<Ops>, window: &mut Window, cx: &mut App) {
     ops.update(cx, |o, cx| o.show_center(owner, cx));
 }
 
-/// What one of a question's answers does.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum Answer {
-    Replace,
-    Skip,
-    KeepBoth,
-    AnotherName,
-    Each,
-}
-
-/// A question's answers, in their on-screen order, shared by the mouse and the keyboard (← / → and Enter). "Başka adla…" is
-/// there only when one item collides (discussion 1194); "Keep both" has the same place either way.
-fn answers(one: bool) -> Vec<(&'static str, &'static str, Answer)> {
-    let mut list = vec![
-        ("q-replace", t!("Değiştir"), Answer::Replace),
-        ("q-skip", t!("Atla"), Answer::Skip),
-        ("q-both", t!("İkisini de tut"), Answer::KeepBoth),
-    ];
-    if one {
-        list.push(("q-as", t!("Başka adla…"), Answer::AnotherName));
-    }
-    // the full list is the dialog's: opened here, in the window the click is in
-    list.push(("q-each", t!("Seç…"), Answer::Each));
-    list
-}
-const KEEP_BOTH: usize = 2;
-
-fn answer(ops: &Entity<Ops>, id: u64, what: Answer, window: &mut Window, cx: &mut App) {
-    let resolve = match what {
-        Answer::Replace => Resolve::Replace,
-        Answer::Skip => Resolve::Skip,
-        Answer::KeepBoth => Resolve::KeepBoth,
-        Answer::AnotherName => return ask_name_for(ops, id, window, cx),
-        Answer::Each => {
-            let handle = window.window_handle();
-            ops.update(cx, |o, cx| o.choose_each(id, handle, cx));
-            return;
-        }
-    };
-    ops.update(cx, |o, cx| o.answer(id, resolve, cx));
-}
-
-/// A question takes keyboard focus once. On completion, focus goes back to
-/// the control that had it, unless the user has already moved focus elsewhere.
-pub(crate) struct QuestionKeyboard {
-    focus: FocusHandle,
-    previous: Option<FocusHandle>,
-    id: Option<u64>,
-    choice: Rc<Cell<usize>>,
-}
-
-impl QuestionKeyboard {
-    pub(crate) fn new(cx: &mut App) -> Self {
-        Self { focus: cx.focus_handle(), previous: None, id: None, choice: Rc::new(Cell::new(KEEP_BOTH)) }
-    }
-
-    pub(crate) fn sync(&mut self, id: Option<u64>, window: &mut Window, cx: &mut App) {
-        if id == self.id {
-            return;
-        }
-        if id.is_none() {
-            self.id = None;
-            if let Some(previous) = self.previous.take().filter(|_| self.focus.is_focused(window)) {
-                window.focus(&previous, cx);
-            }
-            return;
-        }
-        if !window.is_window_active()
-            || crate::prompt::current(window, cx).is_some()
-            || crate::conflict_dialog::current(window, cx).is_some()
-            || crate::fluent_menu::is_open(cx)
-            || crate::flyout::is_open(cx)
-        {
-            return;
-        }
-        if !self.focus.is_focused(window) {
-            self.previous = window.focused(cx);
-        }
-        self.id = id;
-        self.choice.set(KEEP_BOTH);
-        window.focus(&self.focus, cx);
-    }
-
-    fn controls(&self, d: Stateful<Div>, v: &OpView, ops: &Entity<Ops>) -> Stateful<Div> {
-        let id = v.id;
-        if self.id != Some(id) {
-            return d;
-        }
-        let list = answers(v.question == Some(1));
-        let choice = self.choice.clone();
-        let ops = ops.clone();
-        d.track_focus(&self.focus).on_key_down(move |event: &KeyDownEvent, window, cx| {
-            if event.keystroke.modifiers.modified() {
-                return;
-            }
-            let n = list.len();
-            let at = choice.get().min(n - 1);
-            match event.keystroke.key.as_str() {
-                "left" => choice.set((at + n - 1) % n),
-                "right" => choice.set((at + 1) % n),
-                "enter" if !event.is_held => answer(&ops, id, list[at].2, window, cx),
-                "enter" => {}
-                _ => return,
-            }
-            cx.stop_propagation();
-            window.refresh();
-        })
-    }
-
-    fn selected(&self, id: u64, window: &Window) -> Option<usize> {
-        (self.id == Some(id) && self.focus.is_focused(window) && window.is_window_active()).then(|| self.choice.get())
-    }
-}
-
-/// The same answers for mouse and keyboard, in their on-screen order.
-fn answer_buttons(ops: &Entity<Ops>, p: &Palette, v: &OpView, selected: Option<usize>) -> Vec<AnyElement> {
+/// The three answers the Status Center's dialog gives for everything, and its "choose for each".
+fn answer_buttons(ops: &Entity<Ops>, p: &Palette, v: &OpView) -> Vec<AnyElement> {
     let id = v.id;
-    let list = answers(v.question == Some(1));
-    let selected = selected.unwrap_or(KEEP_BOTH).min(list.len() - 1);
-    list.into_iter().enumerate().map(|(index, (name, label, what))| {
+    let ans = |name: &'static str, label: &'static str, r: Resolve, primary: bool| {
         let ops = ops.clone();
-        text_button((name, id as usize), p, label, index == selected, move |window, cx| answer(&ops, id, what, window, cx))
-    }).collect()
+        text_button((name, id as usize), p, label, primary, move |_, cx| ops.update(cx, |o, cx| o.answer(id, r.clone(), cx)))
+    };
+    let one = v.question == Some(1);
+    let mut v_out = vec![
+        ans("q-replace", t!("Değiştir"), Resolve::Replace, false),
+        ans("q-skip", t!("Atla"), Resolve::Skip, false),
+        ans("q-both", t!("İkisini de tut"), Resolve::KeepBoth, true),
+    ];
+    // one item only: keep both, the arriving one under a name the user types (discussion 1194)
+    if one {
+        let ops2 = ops.clone();
+        v_out.push(text_button(("q-as", id as usize), p, t!("Başka adla…"), false, move |window, cx| ask_name_for(&ops2, id, window, cx)));
+    }
+    v_out.extend([
+        // the full list is the dialog's: opened here, in the window the click is in
+        text_button(("q-each", id as usize), p, t!("Seç…"), false, {
+            let ops = ops.clone();
+            move |window, cx| {
+                let w = window.window_handle();
+                ops.update(cx, |o, cx| o.choose_each(id, w, cx))
+            }
+        }),
+    ]);
+    v_out
 }
 
 /// "Başka adla…": the name of the item already there, filled in to be changed; the arriving item is kept beside it under the name
@@ -456,9 +365,7 @@ pub(crate) fn strip_due(ops: &Entity<Ops>, cx: &App) -> bool {
 
 /// The strip for the newest running operation (or a question, or an unseen failure), `avail`
 /// pixels wide: the middle of the status bar.
-pub(crate) fn strip(
-    ops: &Entity<Ops>, p: &Palette, avail: f32, keyboard: &mut QuestionKeyboard, window: &mut Window, cx: &mut App,
-) -> Option<AnyElement> {
+pub(crate) fn strip(ops: &Entity<Ops>, p: &Palette, avail: f32, keyboard: &mut QuestionKeyboard, window: &mut Window, cx: &mut App) -> Option<AnyElement> {
     let views = ops.read(cx).views();
     let briefs: Vec<xfer::Brief> = views.iter().map(|v| v.brief).collect();
     let (v, others) = match xfer::strip_pick(&briefs) {
@@ -532,7 +439,7 @@ pub(crate) fn strip(
                         .child(Icon::new(L::CircleAlert).size(px(14.)).text_color(p.accent))
                         .child(words(question_text(v), p.text)),
                 )
-                .children(answer_buttons(ops, p, v, keyboard.selected(v.id, window)))
+                .children(keyboard.buttons(ops, p, v, window))
                 .child(cancel)
                 .into_any_element(),
         );
@@ -607,12 +514,11 @@ const CARD_W: f32 = 340.0;
 
 /// The cards at the bottom right corner of the content, `bottom` pixels above its lower edge
 /// (above the status bar). `None` when no card is due.
-pub(crate) fn cards(
-    ops: &Entity<Ops>, p: &Palette, bottom: f32, keyboard: &mut QuestionKeyboard, window: &mut Window, cx: &mut App,
-) -> Option<AnyElement> {
+pub(crate) fn cards(ops: &Entity<Ops>, p: &Palette, bottom: f32, keyboard: &mut QuestionKeyboard, window: &mut Window, cx: &mut App) -> Option<AnyElement> {
     let views = ops.read(cx).views();
     let stages: Vec<(u64, Stage)> = views.iter().map(|v| (v.id, v.stage)).collect();
     let stack = xfer::stack(&stages);
+    // (fork, Commander mode: the question among the cards takes the keyboard)
     let question = stack.shown.iter().copied().find(|id| views.iter().any(|v| v.id == *id && v.stage == Stage::Asking));
     keyboard.sync(question, window, cx);
     if stack.shown.is_empty() {
@@ -727,7 +633,7 @@ fn card(ops: &Entity<Ops>, p: &Palette, v: &OpView, keyboard: &QuestionKeyboard,
         Stage::Asking => keyboard.controls(shell, v, ops)
             .child(h_flex().gap_2().items_center().child(div().flex_1().min_w_0().child(title(L::CircleAlert, p.accent, v.title.clone()))).child(cancel))
             .child(div().text_xs().text_color(p.text_secondary).child(question_text(v)))
-            .child(h_flex().gap_2().flex_wrap().children(answer_buttons(ops, p, v, keyboard.selected(v.id, window)))),
+            .child(h_flex().gap_2().flex_wrap().children(keyboard.buttons(ops, p, v, window))),
         _ => running_card(ops, p, v, shell, cancel),
     }
 }

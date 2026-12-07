@@ -9,7 +9,6 @@ gpui_kit::actions!(
         LeaveTree,
         FocusNextPane,
         FocusPrevPane,
-        FocusFolderTree,
         DialogNext,
         DialogPrev,
         GoUp,
@@ -49,8 +48,6 @@ gpui_kit::actions!(
         OpenTerminal,
         /// The selected files in the chosen text editor (Settings › Developer tools; Notepad when none), F4 as in Total Commander.
         EditFiles,
-        ViewFile,
-        MoveOrRename,
         Properties,
         ClearSelection,
         CopyItems,
@@ -137,7 +134,6 @@ gpui_kit::actions!(
 );
 
 pub const FOLDER_CTX: &str = "FolderView";
-pub const SIDEBAR_CTX: &str = "Sidebar";
 /// The folder tree's key context. Tab is bound in it (to [`LeaveTree`]) because the component library binds Tab at the window's
 /// root to "focus the next tab stop": a binding is matched before any key listener is asked, so the tree's own key handler never
 /// saw Tab, and the keyboard stayed in the tree (issue 38: "TAB seems to be buggy, mine is not going anywhere"). A binding in a
@@ -247,8 +243,6 @@ fn bind(cx: &mut App) {
         KeyBinding::new("tab", FocusNextPane, Some(FOLDER_CTX)),
         KeyBinding::new("shift-tab", FocusPrevPane, Some(FOLDER_CTX)),
         KeyBinding::new("shift-tab", FocusPrevPane, Some(TREE_CTX)),
-        KeyBinding::new("tab", FocusNextPane, Some(SIDEBAR_CTX)),
-        KeyBinding::new("shift-tab", FocusPrevPane, Some(SIDEBAR_CTX)),
     ]);
     bind_defaults(cx, [KeyBinding::new("tab", DialogNext, Some(DIALOG_CTX)), KeyBinding::new("shift-tab", DialogPrev, Some(DIALOG_CTX))]);
     bind_defaults(cx, [
@@ -259,6 +253,7 @@ fn bind(cx: &mut App) {
         // Backspace goes back only from the list itself (issue 171: "after deleting letters rustyfiles navigates up"): a text box
         // in the view (the rename box, the filter) passes Backspace on when its caret is at the start, and that went back
         KeyBinding::new("backspace", BackspaceBack, f),
+        KeyBinding::new("f5", Refresh, None),
         KeyBinding::new("ctrl-r", Refresh, None),
         KeyBinding::new("enter", OpenSelected, f),
         KeyBinding::new("down", SelectNext, f),
@@ -292,12 +287,7 @@ fn bind(cx: &mut App) {
         KeyBinding::new("shift-f6", MoveToOtherPane, f),
         KeyBinding::new("shift-delete", DeletePermanently, f),
         KeyBinding::new("f2", RenameItem, f),
-        KeyBinding::new("f3", ViewFile, f),
         KeyBinding::new("f4", EditFiles, f),
-        KeyBinding::new("f5", CopyToOtherPane, f),
-        KeyBinding::new("f6", MoveOrRename, f),
-        KeyBinding::new("f7", NewFolder, f),
-        KeyBinding::new("f8", DeleteItems, f),
         KeyBinding::new("ctrl-shift-n", NewFolder, f),
         KeyBinding::new("shift-f10", ShowContextMenu, f),
         KeyBinding::new("menu", ShowContextMenu, f),
@@ -321,7 +311,7 @@ fn bind(cx: &mut App) {
         KeyBinding::new("ctrl-alt-c", CopyPathQuoted, f),
         KeyBinding::new("ctrl-alt-t", ToggleTheme, None),
         KeyBinding::new("ctrl-shift-d", ToggleDualPane, None),
-        KeyBinding::new("ctrl-f6", SwitchPane, None),
+        KeyBinding::new("f6", SwitchPane, None),
         KeyBinding::new("ctrl-shift-p", ToggleCommandPalette, None),
         KeyBinding::new("ctrl-alt-shift-r", RestartApp, None),
         KeyBinding::new("f1", ToggleCommandPalette, None),
@@ -342,8 +332,6 @@ fn bind(cx: &mut App) {
         KeyBinding::new("ctrl-shift-w", CloseActivePane, None),
         KeyBinding::new("ctrl-alt-enter", OpenInNewWindow, f),
         KeyBinding::new("ctrl-tab", NextTab, None),
-        KeyBinding::new("ctrl-tab", FocusFolderTree, f),
-        KeyBinding::new("ctrl-pagedown", NextTab, None),
         KeyBinding::new("ctrl-shift-tab", PrevTab, None),
         // as in browsers (discussion 916: "CTRL+PAGE_UP ... CTRL+PAGE_DOWN ... exactly like the behavior we can see on browser tabs")
         KeyBinding::new("ctrl-pagedown", NextTab, None),
@@ -367,6 +355,8 @@ fn bind(cx: &mut App) {
         KeyBinding::new("ctrl-h", ToggleHidden, None),
         KeyBinding::new("ctrl-shift-`", OpenTerminal, None),
     ]);
+    // fork: Commander mode's keys, bound last so they win over the defaults above while the mode is on (see commander.rs)
+    bind_defaults(cx, crate::commander::bindings());
     bind_layout_shifted(cx);
 }
 

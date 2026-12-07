@@ -612,7 +612,8 @@ impl SidebarTree {
         if m.shift {
             return;
         }
-        if key == "space" {
+        // fork, Commander mode: Space opens or closes the branch under the cursor, drive rows too
+        if key == "space" && crate::commander::enabled() {
             if !ev.is_held
                 && let Some(id) = self.model.cursor_row().and_then(|row| self.model.rows().get(row)).map(|row| row.id)
             {
@@ -1132,7 +1133,7 @@ impl Workspace {
         (self.sidebar_open && self.shows_tree(self.sidebar_rail)).then(|| self.side_tree.view.as_ref().map(|v| v.read(cx).focus.clone())).flatten()
     }
 
-    /// Send focus to the folder tree without changing which file pane it controls.
+    /// fork, Commander mode (Ctrl+Tab): send focus to the folder tree without changing which file pane it controls.
     pub(super) fn focus_tree_for_active_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if self.sidebar_rail {
             return false;
@@ -1184,13 +1185,13 @@ impl Workspace {
             TreeEvent::Menu(path) => self.sidebar_menu(path.clone(), window, cx),
             // from the keyboard: not the physical Shift key's classic menu, and next to the row, not at the mouse
             TreeEvent::KeyMenu(path, at) => self.sidebar_menu_at(path.clone(), false, *at, window, cx),
+            // fork, Commander mode: with two panes Tab goes on round the sidebar and both panes
+            TreeEvent::Leave if crate::commander::enabled() && self.picker().is_none() && self.tabs[self.active].right.is_some() => {
+                self.cycle_focus(true, window, cx);
+            }
             TreeEvent::Leave => {
-                if self.picker().is_none() && self.tabs[self.active].right.is_some() {
-                    self.cycle_focus(true, window, cx);
-                } else {
-                    self.focus_active(window, cx);
-                    self.active_tab().clone().update(cx, |v, cx| v.keyboard_entered(cx));
-                }
+                self.focus_active(window, cx);
+                self.active_tab().clone().update(cx, |v, cx| v.keyboard_entered(cx));
             }
             TreeEvent::Eject(letter) => self.eject_drive(*letter, window, cx),
         }
