@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-rustyfiles: a Windows file manager (plus dock, shell host, Open/Save dialog, media preview) written in Rust on GPUI. Upstream is `gelenmedya/rustyfiles`; this checkout is the fork branch `custom/commander-keyboard` (Commander-style two-pane keyboard workflow). **Read `docs/custom-release.vi.md` before merging upstream or touching keyboard/focus code**: it lists the custom behaviors that must survive (cursor independent of marks, `[..]` parent row, F3–F8 bar, Tab/Ctrl+Tab focus cycling, conflict dialog keys, dock style Win11) and the files that hold them (`actions.rs`, `workspace.rs`, `folder_view.rs`, `sidebar_tree.rs`, `transfer_view.rs`, `conflict_dialog.rs`, `command_palette.rs`). On conflicts, keep the Commander customizations.
+rustyfiles: a Windows file manager (plus dock, shell host, Open/Save dialog, media preview) written in Rust on GPUI. Upstream is `gelenmedya/rustyfiles`; this checkout is the fork branch `custom/commander-keyboard` (Commander-style two-pane keyboard workflow). **Read `docs/custom-release.vi.md` before merging upstream or touching keyboard/focus code**: it lists the custom behaviors that must survive (cursor independent of marks, `[..]` parent row, F3–F8 bar, Tab/Ctrl+Tab focus cycling, conflict dialog keys; the Win11 dock style is parked on branch `feature/dock-win11`) and the files that hold them (`actions.rs`, `workspace.rs`, `folder_view.rs`, `sidebar_tree.rs`, `transfer_view.rs`, `conflict_dialog.rs`, `command_palette.rs`). On conflicts, keep the Commander customizations.
 
 ## Build / run / test (Windows, MSVC toolchain; Rust stable, edition 2024)
 

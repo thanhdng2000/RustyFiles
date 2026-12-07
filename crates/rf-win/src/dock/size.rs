@@ -38,10 +38,10 @@ impl DockSize {
 }
 
 /// The factor a caller may have been handed by something that is not a [`DockSize`] (a stale global, a test): anything that is not a
-/// sensible positive number reads as the default, and the rest is kept between one quarter and three times the default so a wrong value
+/// sensible positive number reads as the default, and the rest is kept between half and three times the default so a wrong value
 /// cannot make the dock vanish or fill the screen.
 pub fn sane(factor: f32) -> f32 {
-    if factor.is_finite() && factor > 0.0 { factor.clamp(0.25, 3.0) } else { 1.0 }
+    if factor.is_finite() && factor > 0.0 { factor.clamp(0.5, 3.0) } else { 1.0 }
 }
 
 /// Device px per dock unit: the monitor's DPI scale times the dock's size factor. A broken DPI scale reads as 1.
@@ -82,7 +82,7 @@ mod tests {
         assert_eq!(sane(0.0), 1.0);
         assert_eq!(sane(-2.0), 1.0);
         assert_eq!(sane(f32::INFINITY), 1.0);
-        assert_eq!(sane(0.1), 0.25);
+        assert_eq!(sane(0.1), 0.5);
         assert_eq!(sane(9.0), 3.0);
         assert_eq!(unit(0.0, 1.2), 1.2);
         assert_eq!(unit(f32::NAN, 1.0), 1.0);

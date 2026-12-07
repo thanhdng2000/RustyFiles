@@ -194,33 +194,6 @@ pub enum DockSearch {
     Hidden,
 }
 
-/// Presentation of the shared dock and its controls.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
-#[serde(rename_all = "lowercase")]
-pub enum DockStyle {
-    #[default]
-    Rustyfiles,
-    Win11,
-}
-
-impl Settings {
-    pub fn dock_style_size(&self) -> crate::dock::size_pref::DockSizePref {
-        if self.dock_style == DockStyle::Win11 { self.dock_win11_size } else { self.dock_size }
-    }
-
-    pub fn set_dock_style_size(&mut self, size: crate::dock::size_pref::DockSizePref) {
-        if self.dock_style == DockStyle::Win11 { self.dock_win11_size = size; } else { self.dock_size = size; }
-    }
-
-    pub fn dock_radius(&self) -> u8 {
-        if self.dock_style == DockStyle::Win11 { 0 } else { self.dock_corner_radius }
-    }
-
-    pub fn dock_effective_magnify(&self) -> DockMagnify {
-        if self.dock_style == DockStyle::Win11 { DockMagnify::Off } else { self.dock_magnify }
-    }
-}
-
 /// The edge on which the dock is placed. Older settings keep the bottom dock.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
@@ -1289,7 +1262,6 @@ pub struct Settings {
     // ---- Dock (dock/: `rustyfiles --dock`, a separate process; experimental)
     /// The dock runs: started with rustyfiles and when this is switched on, stopped when it is switched off.
     pub dock_enabled: bool,
-    pub dock_style: DockStyle,
     /// The dock keeps other windows from going under it (it registers as an application desktop toolbar).
     pub dock_reserve: bool,
     /// Place the dock on the bottom or right edge.
@@ -1408,7 +1380,6 @@ pub struct Settings {
     pub dock_start_grow: bool,
     /// How big the whole dock is (small / medium / large / extra large; medium is the dock as it always was).
     pub dock_size: crate::dock::size_pref::DockSizePref,
-    pub dock_win11_size: crate::dock::size_pref::DockSizePref,
     /// A dock on every monitor, not only the primary one (on by default; the dock itself is opt-in). The other
     /// monitors' docks hold the Start logo and search, the apps, and the clock and bell. Off, or with one monitor: the single dock of before.
     pub dock_all_monitors: bool,
@@ -1753,7 +1724,6 @@ impl Default for Settings {
             quick_search_recent: true,
             palette_folder_history: true,
             dock_enabled: false,
-            dock_style: DockStyle::Rustyfiles,
             dock_reserve: true,
             dock_position: DockPosition::Bottom,
             dock_weather_city: String::new(),
@@ -1801,7 +1771,6 @@ impl Default for Settings {
             // on: the Start panel grows out of the island; the switch on the Dock page turns it off
             dock_start_grow: true,
             dock_size: Default::default(),
-            dock_win11_size: crate::dock::size_pref::DockSizePref::at_position(0),
             dock_all_monitors: true,
             dock_apps_where: DockAppsWhere::All,
             // (the parts' own values: true, so the one switch `dock_enabled` brings them all; see `dock/parts.rs`)
@@ -2244,7 +2213,7 @@ impl Settings {
     }
 
     pub(crate) fn apply_side_effects(&self) {
-        rf_win::dock::layout::set_radius(self.dock_radius() as f32);
+        rf_win::dock::layout::set_radius(self.dock_corner_radius as f32);
         rf_win::dock::preview::set_size(self.dock_preview_size.max(1) as f32 / 100.0);
         sync_name_index(self.name_index, &self.index_excluded, self.index_hard_drives, &self.index_drives, &self.index_clouds);
         crate::i18n::set(self.language);

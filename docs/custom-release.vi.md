@@ -41,7 +41,9 @@ Khi nhận liên kết mở thư mục từ bên ngoài, RustyFiles tìm thư m�
 
 ## Kiểu dock
 
-Trong Settings → Dock → Dock style, chọn **RustyFiles** (mặc định) hoặc **Win11**. Cả hai dùng chung ứng dụng ghim, danh sách cửa sổ, Start, tìm kiếm và khay hệ thống. Win11 dùng dải nền đặc liền tới mép màn hình, ứng dụng ở giữa, khay hệ thống ở mép phải khi dock ở dưới, và tắt hiệu ứng phóng to, nảy biểu tượng. Quay lại RustyFiles khôi phục cách hiển thị theo các tùy chọn đã lưu. Phần tùy chọn nằm ở dock_page.rs, cấu hình ở settings.rs và giao diện chạy ở dock/host.rs.
+Tạm gỡ khỏi bản phát hành hiện tại: code dock riêng được giữ ở nhánh `feature/dock-win11` (tạo tại merge 1.1.4 `6aa06f76`). Trên `custom/commander-keyboard`, các tệp dock giống hệt upstream. Muốn đưa lại thì merge hoặc cherry-pick từ nhánh đó. Cấu hình cũ còn khóa `dock_style` vẫn nạp được, khóa bị bỏ qua.
+
+Khi có code này: trong Settings → Dock → Dock style, chọn **RustyFiles** (mặc định) hoặc **Win11**. Cả hai dùng chung ứng dụng ghim, danh sách cửa sổ, Start, tìm kiếm và khay hệ thống. Win11 dùng dải nền đặc liền tới mép màn hình, ứng dụng ở giữa, khay hệ thống ở mép phải khi dock ở dưới, và tắt hiệu ứng phóng to, nảy biểu tượng. Quay lại RustyFiles khôi phục cách hiển thị theo các tùy chọn đã lưu. Phần tùy chọn nằm ở dock_page.rs, cấu hình ở settings.rs và giao diện chạy ở dock/host.rs.
 
 ## Đồng bộ, build và xác minh
 

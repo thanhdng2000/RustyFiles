@@ -151,7 +151,7 @@ pub fn band_is_thin(cx: &App) -> bool {
 pub fn band_is_thin_on(_mon: MonId, cx: &App) -> bool {
     match cx.try_global::<ThinHost>() {
         Some(h) => h.enabled,
-        None => cx.try_global::<Settings>().is_some_and(|s| s.dock_thin_when_maximized && s.dock_style != crate::settings::DockStyle::Win11),
+        None => cx.try_global::<Settings>().is_some_and(|s| s.dock_thin_when_maximized),
     }
 }
 
@@ -254,7 +254,7 @@ pub fn docks_changed(cx: &mut App) {
 
 /// The settings were read: follow the switch.
 pub fn on_settings(cx: &mut App) {
-    let want = cx.try_global::<Settings>().is_some_and(|s| s.dock_thin_when_maximized && s.dock_style != crate::settings::DockStyle::Win11);
+    let want = cx.try_global::<Settings>().is_some_and(|s| s.dock_thin_when_maximized);
     let Some(h) = me(cx) else { return };
     if h.enabled == want {
         return;

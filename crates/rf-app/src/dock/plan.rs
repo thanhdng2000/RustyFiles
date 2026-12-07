@@ -302,7 +302,7 @@ pub const LIVELY_BOUNCE: f32 = 0.45;
 
 pub fn lively_bounce(settings: Option<&crate::settings::Settings>) -> f32 {
     match settings {
-        Some(s) if s.dock_style != crate::settings::DockStyle::Win11 && s.dock_lively && crate::settings::animations() => LIVELY_BOUNCE,
+        Some(s) if s.dock_lively && crate::settings::animations() => LIVELY_BOUNCE,
         _ => 0.0,
     }
 }
