@@ -60,6 +60,25 @@ const READ_GAP_MS: u64 = 50;
 
 /// The setting is on (read by the task-list callback on another thread: one atomic, nothing else, when it is off).
 static ENABLED: AtomicBool = AtomicBool::new(false);
+
+/// Settings > Dock > "Show window titles" in the One bar style on a bottom dock: the middle island is a row of task buttons that stays
+/// as thin as the bar (read by the middle island, which has no `App` when it gives its width, and by the task feed's thread).
+static TITLES: AtomicBool = AtomicBool::new(false);
+
+/// The middle island shows task buttons with window titles in the thin One bar (see `TITLES`).
+pub fn window_titles() -> bool {
+    TITLES.load(Ordering::Relaxed)
+}
+
+/// What `TITLES` is for these settings: the switch, the One bar style, a dock at the bottom.
+pub fn titles_wanted(s: &Settings) -> bool {
+    s.dock_window_titles && s.dock_backdrop_always && s.dock_maximized_backdrop.is_on() && s.dock_position == crate::settings::DockPosition::Bottom
+}
+
+/// Called with the settings before the islands lay themselves out (the dock's start and each reading of the file).
+pub fn set_window_titles(on: bool) {
+    TITLES.store(on, Ordering::Relaxed);
+}
 /// Where the task-list callback leaves its news for the UI thread.
 static KICK: Mutex<Option<UnboundedSender<()>>> = Mutex::new(None);
 
@@ -105,6 +124,11 @@ struct ThinHost {
     /// True after `watch_maximized` turns on until the first `read_maximized` walk completes (`apply_maximized`), so
     /// `band_backdrop` holds its active state while the initial walk runs (issue 1065).
     first_read_pending: bool,
+    /// The Dock's style is one bar (`dock_backdrop_always` with a backdrop chosen): every dock counts as having a window on its band, so
+    /// the middle island is as thin as the bar. Prasad on Discord, 2026-12-12: with the bar always there and no window maximised, the
+    /// middle island stayed at its full height inside the thin bar and its rounded ends stood out of it ("you can see the difference
+    /// in the tool bar and real bar line"); with a window maximised it was thin and there was no step.
+    one_bar: bool,
     t0: Instant,
     watch: Option<ZoomWatch>,
     reading: bool,
@@ -243,12 +267,14 @@ pub fn start(cx: &mut App) {
     }
     let (tx, mut rx) = unbounded::<()>();
     *KICK.lock().unwrap_or_else(|p| p.into_inner()) = Some(tx);
-    let mons = host::dock_monitors(cx).into_iter().map(|(id, _)| MonThin::new(id, false)).collect();
+    let mons: Vec<MonThin> = host::dock_monitors(cx).into_iter().map(|(id, _)| MonThin::new(id, false)).collect();
+    log::info!("dock: the thin dock starts with docks {:?}", mons.iter().map(|m| m.mon.0).collect::<Vec<_>>());
     cx.set_global(ThinHost {
         mons,
         enabled: false,
         watch_maximized: false,
         first_read_pending: false,
+        one_bar: false,
         // (a clock that started long ago: the full dock is settled, not just arrived)
         t0: Instant::now().checked_sub(Duration::from_secs(5)).unwrap_or_else(Instant::now),
         watch: None,
@@ -290,6 +316,7 @@ pub fn docks_changed(cx: &mut App) {
     for id in rf_win::dock::monitors::new_ids(&have, &ids) {
         h.mons.push(MonThin::new(id, enabled));
     }
+    log::info!("dock: the thin dock follows docks {:?}", h.mons.iter().map(|m| m.mon.0).collect::<Vec<_>>());
     layout_applied(cx);
     if watch_maximized {
         // (the new dock's monitor may have a maximised window already)
@@ -299,14 +326,16 @@ pub fn docks_changed(cx: &mut App) {
 
 /// The settings were read: follow the thin-dock and maximised-backdrop switches.
 pub fn on_settings(cx: &mut App) {
-    let (want_thin, want_backdrop) = cx.try_global::<Settings>().map_or((false, false), |s| {
-        (s.dock_thin_when_maximized, s.dock_maximized_backdrop.needs_maximized_watch(s.dock_backdrop_always))
+    let (want_thin, want_backdrop, one_bar) = cx.try_global::<Settings>().map_or((false, false, false), |s| {
+        // (task buttons live in the thin bar: the bar is thin with them whatever the thin-dock switch says)
+        (s.dock_thin_when_maximized || titles_wanted(s), s.dock_maximized_backdrop.needs_maximized_watch(s.dock_backdrop_always), s.dock_backdrop_always && s.dock_maximized_backdrop.is_on())
     });
     let want_watch = want_thin || want_backdrop;
     let Some(h) = me(cx) else { return };
-    if h.enabled == want_thin && h.watch_maximized == want_watch {
+    if h.enabled == want_thin && h.watch_maximized == want_watch && h.one_bar == one_bar {
         return;
     }
+    h.one_bar = one_bar;
     let was_thin = h.enabled;
     let was_watch = h.watch_maximized;
     h.enabled = want_thin;
@@ -456,16 +485,23 @@ fn apply_maximized(seen: Vec<(MonId, bool)>, cx: &mut App) -> bool {
     }
     let was_initial = std::mem::replace(&mut h.first_read_pending, false);
     let thin_on = h.enabled;
+    let one_bar = h.one_bar;
     let mut changed = Vec::new();
     for (id, now) in seen {
-        if let Some(m) = h.mon_mut(id)
-            && m.model.inputs.maximized != now
-        {
+        // (the one-bar style: as if a window stood on every band, see `ThinHost::one_bar`)
+        let now = now || one_bar;
+        // (at info, and a dock the walk asked about but that has no thin state of its own at warn: on a second monitor the thin dock and
+        // the one bar did not follow a maximised window that the walk itself does find, 2026-12-12, and this is where the two part)
+        let Some(m) = h.mon_mut(id) else {
+            log::warn!("dock: the walk asked about dock {} but the thin dock keeps no state for it", id.0);
+            continue;
+        };
+        if m.model.inputs.maximized != now {
             m.model.inputs.maximized = now;
             if !now {
                 m.model.inputs.near = false;
             }
-            log::debug!("dock: a window on the band is {} on the monitor of dock {}", if now { "there" } else { "gone" }, id.0);
+            log::info!("dock: a window on the band is {} on the monitor of dock {}", if now { "there" } else { "gone" }, id.0);
             changed.push(id);
         }
     }
@@ -530,11 +566,13 @@ fn poll(cx: &mut App) -> Option<u64> {
         // (no zone known: neither near nor away; no cursor position, as on a locked desktop: away)
         // (the thin glass to become near, the whole grown dock to stay near: see `Zone`)
         let near = m.model.inputs.near;
-        let inside = m.zone.map(|z| pointer.is_some_and(|(x, y, _)| z.holds(x, y, near)));
+        // (task buttons do not grow: the pointer and an open panel leave the bar thin, see `TITLES`)
+        let titles = window_titles();
+        let inside = if titles { Some(false) } else { m.zone.map(|z| pointer.is_some_and(|(x, y, _)| z.holds(x, y, near))) };
         // (a panel, a menu or a preview keeps the dock it belongs to grown, and no other)
         // (a pointer over the thin glass is near only once it has come to rest there, or pressed: `thin::Intent`)
         let at = pointer.map(|(x, y, _)| (x, y));
-        let (moved, waits) = m.model.observe_pointer(now, at, inside, button, open && active == m.mon, m.zone.map_or(0, |z| z.slack));
+        let (moved, waits) = m.model.observe_pointer(now, at, inside, button, !titles && open && active == m.mon, m.zone.map_or(0, |z| z.slack));
         waiting |= waits;
         if moved {
             changed.push(m.mon);
@@ -576,6 +614,7 @@ fn reevaluate(mon: MonId, cx: &mut App) {
     let Some(m) = h.mon_mut(mon) else { return };
     m.model.inputs.open = open;
     let look = m.model.look(now);
+    log::debug!("dock: thin look of dock {}: {:?} -> thin {} (wake {:?})", mon.0, m.model.inputs, look.thin, look.wake_at);
     let mut motion = false;
     if look.thin == m.grow.is_in() {
         m.grow.set_duration(plan::hover_duration(crate::settings::animations()));
@@ -626,9 +665,20 @@ fn reevaluate(mon: MonId, cx: &mut App) {
 #[cfg(test)]
 mod tests {
     // (explicit names: `super::*` would bring the toolkit's own `test` attribute along and shadow the standard one)
-    use super::{ENABLED, Ordering, Slot, Squeeze, compact_picture, fit_glass, picture, plan, task_changed};
+    use super::{ENABLED, Ordering, Slot, Squeeze, compact_picture, fit_glass, picture, plan, task_changed, titles_wanted};
     use rf_win::dock::layout::{self, ICON_REST};
     use rf_win::dock::magnify::{self, Frame};
+
+    #[test]
+    fn window_titles_count_only_in_the_one_bar_at_the_bottom() {
+        use crate::settings::{DockPosition, Settings};
+        let mut one_bar = Settings { dock_window_titles: true, ..Default::default() };
+        assert!(!titles_wanted(&one_bar), "separate islands: the icons as always");
+        one_bar.set_dock_backdrop_always(true);
+        assert!(titles_wanted(&one_bar));
+        assert!(!titles_wanted(&Settings { dock_position: DockPosition::Right, ..one_bar.clone() }), "a dock on the right has no room for titles");
+        assert!(!titles_wanted(&Settings { dock_window_titles: false, ..one_bar }));
+    }
 
     const BASELINE: f32 = 12.0;
 

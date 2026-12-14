@@ -1364,9 +1364,20 @@ pub fn archive_progress_pub(t: &Tracker) -> impl FnMut(rf_archive::Progress) + '
     archive_progress(t)
 }
 
+/// Holds archive work while the card is paused. Cancel ends the hold at once so the
+/// archive engine sees it on its next check. WHY (issue 1951): archive work never read
+/// the paused flag. The card said paused while extraction ran on. Cancel pressed in
+/// that state had no visible effect until the work chose to stop by itself.
+fn wait_while_paused(paused: &AtomicBool, cancel: &AtomicBool) {
+    while paused.load(Ordering::Relaxed) && !cancel.load(Ordering::Relaxed) {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
 /// Archive progress (bytes) → tracker units (permille, fits u32).
 fn archive_progress(t: &Tracker) -> impl FnMut(rf_archive::Progress) + '_ {
     move |p: rf_archive::Progress| {
+        wait_while_paused(&t.paused, &t.cancel);
         let total = p.total_bytes.max(1);
         let done = (p.done_bytes.min(total) * 1000 / total) as u32;
         // the bytes too, for a speed in MB/s
@@ -2488,6 +2499,21 @@ mod tests {
     }
 
     #[test]
+    fn cancel_breaks_the_archive_pause_hold() {
+        use super::wait_while_paused;
+        use std::sync::Arc;
+        use std::sync::atomic::AtomicBool;
+        let paused = Arc::new(AtomicBool::new(true));
+        let cancel = Arc::new(AtomicBool::new(false));
+        let (p, c) = (paused.clone(), cancel.clone());
+        let held = std::thread::spawn(move || wait_while_paused(&p, &c));
+        std::thread::sleep(Duration::from_millis(120));
+        assert!(!held.is_finished());
+        cancel.store(true, Ordering::Relaxed);
+        held.join().unwrap();
+    }
+
+    #[test]
     fn pausing_flips_the_operation_and_hides_its_pace() {
         let mut o = Ops::blank();
         let mut running = op(1, "copy", OpPhase::Running, 0, 1000);
@@ -2599,7 +2625,7 @@ pub fn sync_popup(ops: &Entity<Ops>, cx: &mut App) {
             let Some(owner) = owner else { return };
             // the app window keeps its active look (Mica, caption) while the flyout has focus
             gpui_windows::KEEP_ACTIVE_LOOK.store(true, std::sync::atomic::Ordering::Relaxed);
-            let opened = if std::env::var_os("RF_INWINDOW_MENU").is_some() { None } else { open_popup(ops, owner, cx) };
+            let opened = if crate::fluent_menu::in_window_menus() { None } else { open_popup(ops, owner, cx) };
             match opened {
                 Some(h) => cx.set_global(ScPopup(Some(h))),
                 None => ops.update(cx, |o, cx| {
@@ -2874,10 +2900,10 @@ static TOAST_CLOSED: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(No
 
 /// A small card at the bottom of the window once an update is downloaded: the version, Restart
 /// and Later. Slides in once; "Later" (or restarting) hides it for that version.
-pub fn update_toast(p: &Palette, picker: bool) -> Option<AnyElement> {
+pub fn update_toast(p: &Palette, picker: bool, dismissed: Option<&str>) -> Option<AnyElement> {
     let crate::installer::State::Ready(v) = crate::installer::state() else { return None };
-    // file dialogs of other apps don't get it
-    if picker || TOAST_CLOSED.lock().unwrap().as_deref() == Some(v.as_str()) {
+    // file dialogs of other apps don't get it; a version put off with Later stays put off across starts (issue 2076)
+    if picker || dismissed == Some(v.as_str()) || TOAST_CLOSED.lock().unwrap().as_deref() == Some(v.as_str()) {
         return None;
     }
     let ver = v.clone();
@@ -2949,8 +2975,10 @@ pub fn update_toast(p: &Palette, picker: bool) -> Option<AnyElement> {
                             .cursor_pointer()
                             .hover(|s| s.bg(p.hover))
                             .child(t!("Sonra"))
-                            .on_click(move |_, window, _| {
+                            .on_click(move |_, window, cx| {
                                 *TOAST_CLOSED.lock().unwrap() = Some(ver.clone());
+                                // remembered, so the next start does not apply this version by itself (issue 2076)
+                                crate::settings::update(cx, |s| s.dismissed_update = Some(ver.clone()));
                                 window.refresh();
                             }),
                     )

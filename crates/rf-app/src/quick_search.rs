@@ -32,13 +32,18 @@ pub const LAUNCH_ARG: &str = "--quick-search";
 
 const WIDTH: f32 = 680.;
 const ROW_H: f32 = 46.;
+/// How tall the list grows at most before it scrolls, in rows: what the default numbers of results need (4 apps, 7 files,
+/// 3 bookmarks and the web row: 15 rows, and about two more for the section titles), so only a raised number of files scrolls.
+const LIST_ROWS: f32 = 17.;
 /// What a match on an app's program file name is worth less than the same match on its display name.
 const FILE_NAME_MATCH: i32 = 60;
 /// A run command's rank: under an app whose own name is exactly the query (1000), above every other app.
 const RUN_COMMAND: i32 = 990;
 /// Results per kind.
 const MAX_APPS: usize = 4;
-const MAX_FILES: usize = 7;
+pub(crate) const DEFAULT_FILE_RESULT_LIMIT: usize = 7;
+/// The most file candidates the index returns per drive (issue 1847).
+pub(crate) const MAX_FILE_RESULT_LIMIT: usize = 60;
 const MAX_BOOKMARKS: usize = 3;
 /// Minimum pointer travel (logical px) before a held press becomes a file drag.
 const DRAG_THRESHOLD_PX: f32 = 8.0;
@@ -750,6 +755,7 @@ pub(crate) fn web_url(engine: WebSearch, q: &str) -> String {
         WebSearch::Google => format!("https://www.google.com/search?q={enc}"),
         WebSearch::Bing => format!("https://www.bing.com/search?q={enc}"),
         WebSearch::DuckDuckGo => format!("https://duckduckgo.com/?q={enc}"),
+        WebSearch::Brave => format!("https://search.brave.com/search?q={enc}"),
         WebSearch::Yandex => format!("https://yandex.com/search/?text={enc}"),
     }
 }
@@ -759,6 +765,7 @@ pub(crate) fn engine_name(engine: WebSearch) -> &'static str {
         WebSearch::Google => "Google",
         WebSearch::Bing => "Bing",
         WebSearch::DuckDuckGo => "DuckDuckGo",
+        WebSearch::Brave => "Brave Search",
         WebSearch::Yandex => "Yandex",
     }
 }
@@ -886,11 +893,16 @@ pub(crate) struct FilesFound {
 /// shortcut of SendTo (`%APPDATA%\Microsoft\Windows\SendTo`) that Everything finds.
 static INCLUDE_HIDDEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-pub(crate) fn set_include_hidden(on: bool) {
-    INCLUDE_HIDDEN.store(on, std::sync::atomic::Ordering::Relaxed);
+// Both the HyperSearch popup and the Dock search for files off the UI thread.
+static FILE_RESULT_LIMIT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(DEFAULT_FILE_RESULT_LIMIT);
+
+pub(crate) fn set_file_search_options(include_hidden: bool, result_limit: usize) {
+    INCLUDE_HIDDEN.store(include_hidden, std::sync::atomic::Ordering::Relaxed);
+    FILE_RESULT_LIMIT.store(result_limit, std::sync::atomic::Ordering::Relaxed);
 }
 
 pub(crate) fn search_files(query: &str, index_on: bool) -> FilesFound {
+    let limit = FILE_RESULT_LIMIT.load(std::sync::atomic::Ordering::Relaxed);
     let q = fold(query.trim());
     let (used, lift) = lifts(query);
     let mut index_building = false;
@@ -928,7 +940,7 @@ pub(crate) fn search_files(query: &str, index_on: bool) -> FilesFound {
         // tens of thousands of files)
         let rank = |name: &str| if glob { Some(500) } else { score(name, &q) };
         let hidden = INCLUDE_HIDDEN.load(std::sync::atomic::Ordering::Relaxed);
-        if let Some(found) = rf_win::indexer::search_ranked(query.trim(), &root, hidden, 60, &rank) {
+        if let Some(found) = rf_win::indexer::search_ranked(query.trim(), &root, hidden, MAX_FILE_RESULT_LIMIT, &rank) {
             for (_, p) in found {
                 add(p, &mut hits);
             }
@@ -952,7 +964,7 @@ pub(crate) fn search_files(query: &str, index_on: bool) -> FilesFound {
         })
         .collect();
     f.sort_by_key(|i| std::cmp::Reverse(i.score));
-    f.truncate(MAX_FILES);
+    f.truncate(limit);
     for i in &mut f {
         if let Target::Path { path, dir } = &mut i.target {
             *dir = std::fs::metadata(&*path).is_ok_and(|m| m.is_dir());
@@ -1484,7 +1496,7 @@ impl QuickSearch {
                 let name = file_name(path);
                 let e = rf_core::Entry::new(&name, if *dir { rf_core::EntryKind::Dir } else { rf_core::EntryKind::File }, 0, 0, 0, 0);
                 let parent = path.parent().map(Path::to_path_buf).unwrap_or_default();
-                self.images.update(cx, |c, cx| c.icon(&parent, &e, cx))
+                self.images.update(cx, |c, cx| c.icon_sized(&parent, &e, crate::image_cache::ICON_PX, cx))
             }
             _ => None,
         };
@@ -1650,7 +1662,9 @@ impl Render for QuickSearch {
         let max_h = self.max_h;
         // what is left for the list under the search box, the notes and the key hints
         let notes = if self.index_building || self.index_off { 26. } else { 0. };
-        let list_max = (max_h - 61. - 31. - notes).max(ROW_H * 2.);
+        // (at most LIST_ROWS rows tall, then it scrolls: with the number of files raised to 60 the window grew to most of the
+        // screen's height, issue 2287)
+        let list_max = (max_h - 61. - 31. - notes).min(ROW_H * LIST_ROWS).max(ROW_H * 2.);
         if std::mem::take(&mut self.reveal) {
             self.scroll.scroll_to_item(selected_child);
         }
@@ -1709,6 +1723,12 @@ impl Render for QuickSearch {
                                 .px_4()
                                 .gap_3()
                                 .items_center()
+                                .relative()
+                                // the New Year's frost (seasonal.rs), rounded like the window's top (8 px on Windows 11, none on 10)
+                                .when(crate::seasonal::on(cx), |d| {
+                                    let corner = if rf_win::osver::build() >= 22000 { f32::from(theme::RADIUS) } else { 0. };
+                                    d.child(crate::seasonal::frost_corners(corner, 0., p.dark))
+                                })
                                 .child(Icon::new(L::Search).size(px(20.)).text_color(p.text_secondary))
                                 .child(div().flex_1().text_lg().child(crate::text_menu::input(&self.input).appearance(false))),
                         )
@@ -1843,6 +1863,17 @@ mod tests {
     fn web_search_urls() {
         assert_eq!(web_url(WebSearch::Google, "rust gpui"), "https://www.google.com/search?q=rust+gpui");
         assert_eq!(web_url(WebSearch::DuckDuckGo, "ç&="), "https://duckduckgo.com/?q=%C3%A7%26%3D");
+        assert_eq!(web_url(WebSearch::Brave, "rust gpui ç"), "https://search.brave.com/search?q=rust+gpui+%C3%A7");
+    }
+
+    #[test]
+    fn brave_is_kept_in_the_settings_file_by_its_name() {
+        #[derive(serde::Serialize, serde::Deserialize)]
+        struct File {
+            web_search: WebSearch,
+        }
+        assert_eq!(toml::to_string(&File { web_search: WebSearch::Brave }).unwrap().trim(), "web_search = \"brave\"");
+        assert_eq!(toml::from_str::<File>("web_search = \"brave\"").unwrap().web_search, WebSearch::Brave);
     }
 }
 

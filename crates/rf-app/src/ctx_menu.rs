@@ -179,6 +179,9 @@ impl FolderView {
         let pkg_items = if background { vec![dir.clone()] } else { items.clone() };
         // a menu prepared while the pointer rested on these same items is used as it is (Settings › "Prepare the menu ahead"); any
         // other prepared one is dropped
+        // Our own "Set as desktop background" stands for one picture: Windows' row of the same name goes then (issue 2007: both were
+        // listed). With several pictures it stays, since Windows makes a slideshow of them and ours does not.
+        let own_wallpaper = !background && items.len() == 1 && rf_win::fileactions::is_image(&items[0]);
         let job = match self.prepared_menu.take() {
             Some(p) if !background && p.key == items && p.at.elapsed() < PREPARED_FOR => p.job,
             _ => start_menu_job(target, own, send_to, pkg_items, background),
@@ -195,6 +198,9 @@ impl FolderView {
                     Ok((session, mut shell)) => {
                         if let Some(ix) = shell.iter().position(|it| it.deferred.is_some() && it.verb.eq_ignore_ascii_case("openas")) {
                             open_with_later = shell.remove(ix).deferred;
+                        }
+                        if own_wallpaper {
+                            shell.retain(|it| !it.verb.eq_ignore_ascii_case("setdesktopwallpaper"));
                         }
                         let ours: Vec<String> = if send_to { targets.iter().map(|(t, _)| t.name.clone()).collect() } else { Vec::new() };
                         split_shell_items(&me, session, shell, background, &ours, cx)
@@ -458,6 +464,11 @@ impl FolderView {
                     // (its keys apart from its name: as a row of its own they go to the shortcut column, issue 1400)
                     .side_keys("Ctrl+Alt+C"),
             );
+            let mut row = Item::action(t!("Adı kopyala"), icon(L::ClipboardCopy), act(me, |v, _, cx| v.copy_names(false, cx)));
+            if has_files {
+                row = row.side(L::TextCursorInput, t!("Adı uzantısız kopyala"), false, act(me, |v, _, cx| v.copy_names(true, cx)));
+            }
+            v.push(row);
         }
         // The commands seldom needed come with Shift held (Shift+right-click, Shift+F10), as Explorer's extended commands do, or always
         // with Settings › General › "Always show every command" (the full menus are long).
@@ -478,7 +489,7 @@ impl FolderView {
             let sel = items.to_vec();
             v.push(Item::action(t!("Seçimle klasör oluştur"), icon(L::FolderInput), act(me, move |v, _, cx| v.folder_with_selection(sel.clone(), cx))));
         }
-        if full && single_dir && crate::archive_view::split(&target_dir).is_none() && !rf_win::ftp::is_ftp(&target_dir) {
+        if full && single_dir && crate::archive_view::split(&target_dir).is_none() && !rf_win::ftp::is_remote(&target_dir) {
             let d = target_dir.clone();
             v.push(Item::action(t!("Disk kullanımını göster"), icon(L::ChartPie), act(me, move |_, _, cx| {
                 cx.emit(FolderEvent::OpenInNewTab(Location::DiskUsage(d.clone())))
@@ -744,6 +755,10 @@ impl FolderView {
                     .side(L::ShieldCheck, t!("Terminalde yönetici olarak aç"), true, move |_, _| open_terminal_admin(da.clone())),
             );
         }
+        if single_dir && can_open_terminal(&target_dir) && crate::addons::installed(INALTERM).is_some() {
+            let d = target_dir.clone();
+            v.push(Item::action(t!("inalterm'de aç"), icon(L::SquareTerminal), move |_, _| open_in_inalterm(d.clone())));
+        }
         v.push(Item::Separator);
         v.push(Item::Sub { hint: (!full).then(|| "Shift".into()),
             mnemonic: None,
@@ -820,13 +835,15 @@ impl FolderView {
             v.push(Item::action(t!("Kısayol yapıştır"), icon(L::ClipboardPaste), act(me, |v, w, cx| v.paste_shortcuts(w, cx))).enabled(rf_win::clipboard::has_files()));
         }
         // HyperDownload installed: a link downloaded into this folder (it was only in the command palette)
-        if !in_archive && !rf_win::ftp::is_ftp(dir) && crate::addons::installed(crate::hyperdownload::ID).is_some() {
+        if !in_archive && !rf_win::ftp::is_remote(dir) && crate::addons::installed(crate::hyperdownload::ID).is_some() {
             v.push(Item::action(t!("Bağlantıdan indir…"), icon(L::Download), act(me, |v, w, cx| v.download_from_link(w, cx))));
         }
         let d = dir.to_path_buf();
         v.push(Item::action(t!("Kenar çubuğuna sabitle"), icon(L::Pin), act(me, move |v, _, cx| v.pin(d.clone(), cx))));
         v.push(Item::action(t!("Yolu kopyala"), icon(L::ClipboardCopy), act(me, |v, _, cx| v.copy_path(cx))));
-        if !self.is_search() && !crate::archive_view::is_browsable_path(dir) && !rf_win::ftp::is_ftp(dir) {
+        let folder = dir.to_path_buf();
+        v.push(Item::action(t!("Adı kopyala"), icon(L::ClipboardCopy), move |_, cx| crate::ops::copy_folder_name(&folder, cx)));
+        if !self.is_search() && !crate::archive_view::is_browsable_path(dir) && !rf_win::ftp::is_remote(dir) {
             let d = dir.to_path_buf();
             v.push(Item::action(t!("Disk kullanımını göster"), icon(L::ChartPie), act(me, move |_, _, cx| {
                 cx.emit(FolderEvent::OpenInNewTab(Location::DiskUsage(d.clone())))
@@ -837,7 +854,8 @@ impl FolderView {
             v.push(Item::action(t!("Gizli öğeleri göster"), icon(L::Eye), act(me, |v, _, cx| v.toggle_hidden(cx))).checked(show_hidden).hint(crate::keymap_editor::menu_keys("Ctrl+H", cx)));
         }
         v.push(Item::Separator);
-        if can_open_terminal(dir) {
+        // (the switch under Settings › Context menu takes it out of the background's menu too, issue 2335; the tab's menu keeps it)
+        if mp.terminal && can_open_terminal(dir) {
             let d = dir.to_path_buf();
             // "as administrator" is the row's side button, not a row of its own
             let da = d.clone();
@@ -846,6 +864,10 @@ impl FolderView {
                     .hint(crate::keymap_editor::menu_keys("Ctrl+Shift+`", cx))
                     .side(L::ShieldCheck, t!("Terminalde yönetici olarak aç"), true, move |_, _| open_terminal_admin(da.clone())),
             );
+            if crate::addons::installed(INALTERM).is_some() {
+                let d = dir.to_path_buf();
+                v.push(Item::action(t!("inalterm'de aç"), icon(L::SquareTerminal), move |_, _| open_in_inalterm(d.clone())));
+            }
         }
         // the folder organizer: only where the folder has rules
         if !self.is_search() && crate::organizer::has_rules_for(dir, cx) {
@@ -853,7 +875,7 @@ impl FolderView {
             v.push(Item::action(t!("Klasörü düzenle"), icon(L::WandSparkles), move |w, cx| crate::organizer::organize_folder(d.clone(), w, cx)));
         }
         // Git (Files: initialize / clone from the folder background)
-        if !self.is_search() && !crate::archive_view::is_browsable_path(dir) {
+        if !self.is_search() && !crate::archive_view::is_browsable_path(dir) && mp.git_menu {
             let mut git_items = Vec::new();
             if self.git.is_none() {
                 let (m, d) = (me.clone(), dir.to_path_buf());
@@ -928,8 +950,9 @@ fn layout_items(me: &Me, mode: ViewMode, style: crate::folder_view::GridStyle, c
         layout(t!("Liste"), L::TextAlignJustify, ViewMode::Grid, GridStyle::List, "Ctrl+Shift+5"),
         layout(t!("Kartlar"), L::LayoutList, ViewMode::Grid, GridStyle::Cards, "Ctrl+Shift+4"),
         layout(t!("Izgara"), L::LayoutGrid, ViewMode::Grid, GridStyle::Tiles, "Ctrl+Shift+2"),
-        layout(t!("Sütunlar"), L::Columns3, ViewMode::Columns, GridStyle::Tiles, "Ctrl+Shift+3"),
+        // (Photos after the grid and Columns last, the order Ctrl+wheel goes through them, issue 1710)
         layout(t!("Fotoğraflar"), L::Images, ViewMode::Grid, GridStyle::Photos, "Ctrl+Shift+6"),
+        layout(t!("Sütunlar"), L::Columns3, ViewMode::Columns, GridStyle::Tiles, "Ctrl+Shift+3"),
     ]
 }
 
@@ -1195,7 +1218,7 @@ impl FolderView {
                 }
                 v
             }
-            BarMenu::View { dual, shelf } if std::env::var_os("RF_INWINDOW_MENU").is_none() => {
+            BarMenu::View { dual, shelf } if !crate::fluent_menu::in_window_menus() => {
                 // Files' layout flyout (tiles, size slider, switches)
                 // opened after this update: its first frame reads this view
                 window.defer(cx, move |window, cx| crate::layout_panel::open(me, dual, shelf, pos, window, cx));
@@ -1795,7 +1818,7 @@ fn convert_options_dialog(items: Vec<PathBuf>, format: rf_convert::PictureFormat
 
 /// The "Sıkıştır" submenu for `items`: the archive dialog, then ZIP, 7z and (with WinRAR) RAR at once. Also the toolbar's Compress
 /// button's menu (discussion 677).
-fn compress_menu(items: &[PathBuf]) -> Vec<Item> {
+pub(crate) fn compress_menu(items: &[PathBuf]) -> Vec<Item> {
     let zip_items = items.to_vec();
     let z7_items = items.to_vec();
     let dlg_items = items.to_vec();
@@ -1842,7 +1865,7 @@ fn extract_menu(items: &[PathBuf]) -> Vec<Item> {
 }
 
 /// What a click on "Sıkıştır" makes: `None` when it only opens the submenu (or RAR is chosen and WinRAR is gone).
-fn quick_compress_format(q: crate::settings::QuickCompress) -> Option<Option<rf_archive::Format>> {
+pub(crate) fn quick_compress_format(q: crate::settings::QuickCompress) -> Option<Option<rf_archive::Format>> {
     use crate::settings::QuickCompress as Q;
     match q {
         Q::Menu => None,
@@ -1856,7 +1879,7 @@ fn quick_compress_format(q: crate::settings::QuickCompress) -> Option<Option<rf_
     }
 }
 
-fn quick_compress(cx: &mut App, items: Vec<PathBuf>, format: Option<rf_archive::Format>) {
+pub(crate) fn quick_compress(cx: &mut App, items: Vec<PathBuf>, format: Option<rf_archive::Format>) {
     match format {
         Some(f) => compress(cx, items, f),
         None => {
@@ -2019,13 +2042,36 @@ fn archive_password(dest: PathBuf, finish: Finish, first: Option<String>, window
 /// The menus leave their terminal rows out where this is false, and the two launchers below ask it again, so that the toolbar
 /// button, the shortcut and the command palette do nothing there. It asks the disk only for a name that looks like an archive's.
 pub(crate) fn can_open_terminal(dir: &std::path::Path) -> bool {
-    !rf_win::ftp::is_ftp(dir) && rf_win::network::server_root(dir).is_none() && crate::archive_view::split(dir).is_none()
+    !rf_win::ftp::is_remote(dir) && rf_win::network::server_root(dir).is_none() && crate::archive_view::split(dir).is_none()
 }
 
 pub(crate) fn open_terminal(d: PathBuf) {
     std::thread::spawn(move || {
         if can_open_terminal(&d) {
             let _ = rf_win::shell::open_terminal(&d);
+        }
+    });
+}
+
+/// The terminal add-on's id in `addons.json` (inalterm, `gelenmedya/inalterm`).
+pub(crate) const INALTERM: &str = "inalterm";
+
+/// What inalterm is started with: the folder, and rustyfiles' theme and language, so its window matches from its first frame (as
+/// HyperTask is started, `dock::actions::addon_launch`). The folder is an argument of its own, so a space in it needs no quoting.
+fn inalterm_args(dir: &std::path::Path, lang: &str, theme: crate::settings::ThemePref) -> Vec<std::ffi::OsString> {
+    vec!["--cwd".into(), dir.as_os_str().to_owned(), "--theme".into(), theme.code().into(), "--lang".into(), lang.into()]
+}
+
+/// "Open in inalterm": the terminal add-on, started in `d`. Off the UI thread, as [`open_terminal`]; only where a terminal can start.
+pub(crate) fn open_in_inalterm(d: PathBuf) {
+    let args = inalterm_args(&d, crate::i18n::active().code(), crate::settings::theme_override());
+    std::thread::spawn(move || {
+        if !can_open_terminal(&d) {
+            return;
+        }
+        let Some(exe) = crate::addons::program(INALTERM) else { return };
+        if let Err(e) = std::process::Command::new(&exe).args(&args).spawn() {
+            log::warn!("inalterm: could not start {}: {e}", exe.display());
         }
     });
 }
@@ -2438,6 +2484,14 @@ mod terminal_tests {
         assert!(!can_open_terminal(Path::new(r"\\server")), "a server's list of shares");
         let _ = std::fs::remove_dir_all(&root);
     }
+
+    #[test]
+    fn inalterm_gets_the_folder_theme_and_language() {
+        let dir = Path::new(r"C:\Users\x\a folder");
+        let args = super::inalterm_args(dir, "ru-RU", crate::settings::ThemePref::Black);
+        let want: Vec<std::ffi::OsString> = ["--cwd", r"C:\Users\x\a folder", "--theme", "black", "--lang", "ru-RU"].iter().map(Into::into).collect();
+        assert_eq!(args, want, "the folder stays one argument, spaces and all");
+    }
 }
 
 #[cfg(test)]
@@ -2570,7 +2624,7 @@ fn send_to_targets() -> Vec<SendTarget> {
 fn send_to_fits(items: &[PathBuf], cx: &App) -> bool {
     let Some(parent) = items.first().and_then(|p| p.parent()) else { return false };
     cx.global::<crate::settings::Settings>().menu.send_to
-        && !rf_win::ftp::is_ftp(parent)
+        && !rf_win::ftp::is_remote(parent)
         && items.iter().all(|p| p.parent() == Some(parent) && !(crate::archive_view::split(p).is_some() && !p.exists()))
 }
 

@@ -113,7 +113,7 @@ pub struct DockApp {
     pub icon: IconSource,
     /// Its task windows, the one used last first (the order [`crate::tasklist::tasks`] gives).
     pub windows: Vec<isize>,
-    /// The foreground window is one of them.
+    /// The foreground window is one of them and is not minimized.
     pub active: bool,
 }
 
@@ -209,7 +209,12 @@ pub fn pin_matches(pin: &PinnedApp, group: &str, tasks: &[Task]) -> bool {
     // A browser's installed site (a Chrome, Edge or Brave web app) is an app of its own, run by the browser's program: its windows are
     // not the browser's, and the browser's windows are not its. Only its own id matches it (issue 150: a web app's window went to the
     // browser's pin, and a closed web app's pin took the browser's windows).
-    if is_web_app(group) || pin.aumid.as_deref().is_some_and(is_web_app) {
+    // A packaged app is the same (issue 2391: a Store app hosted by Edge took the Edge pin through the shared program). Its own id
+    // above is the only match. The host program alone never matches it and its pin never takes the host windows by program.
+    if is_web_app(group)
+        || looks_packaged(group)
+        || pin.aumid.as_deref().is_some_and(|id| is_web_app(id) || looks_packaged(id))
+    {
         return false;
     }
     if let Some(exe) = &pin.exe {
@@ -304,6 +309,9 @@ fn relaunch_icon(r: &Relaunch, exe: Option<&PathBuf>, has_icon: impl FnOnce(&Pat
 /// The app for a running group, with the reading of a program's resource directory given, so the icon choice is tested without the disk.
 fn running_app_with(group: &str, tasks: &[Task], foreground: isize, has_icon: impl Fn(&Path) -> bool, knows_id: &dyn Fn(&str) -> bool) -> DockApp {
     let first = &tasks[0];
+    // (a minimized window is not the active one: Show Desktop minimizes without giving another window the foreground, and the
+    // foreground stayed on it, so the wide mark stayed under an app that was not on the screen)
+    let active = foreground != 0 && tasks.iter().any(|t| t.hwnd == foreground && !t.minimized);
     let windows: Vec<isize> = tasks.iter().map(|t| t.hwnd).collect();
     if shown_by_explorer(group, first) {
         // (the Control Panel showed with File Explorer's icon and name; Windows' taskbar gives it its own)
@@ -311,7 +319,7 @@ fn running_app_with(group: &str, tasks: &[Task], foreground: isize, has_icon: im
         let icon = if control_panel { IconSource::Shell("shell:ControlPanelFolder".into()) } else { IconSource::Window(first.hwnd) };
         let launch = control_panel.then(|| Launch::Exe { path: first.exe.clone().unwrap_or_default(), args: "shell:ControlPanelFolder".into() });
         let name = if first.title.is_empty() { fallback_name(tasks) } else { first.title.clone() };
-        return DockApp { key: group.to_string(), name, pinned: false, launch, icon, active: windows.contains(&foreground), windows };
+        return DockApp { key: group.to_string(), name, pinned: false, launch, icon, active, windows };
     }
     // what the window asks to be started again with comes before its own program (see `tasklist::Relaunch`)
     let again = first.relaunch.as_ref();
@@ -333,7 +341,7 @@ fn running_app_with(group: &str, tasks: &[Task], foreground: isize, has_icon: im
         (None, None, Some(exe)) => IconSource::File(exe.clone()),
         (None, None, None) => IconSource::Window(first.hwnd),
     };
-    DockApp { key: group.to_string(), name: fallback_name(tasks), pinned: false, launch, icon, active: windows.contains(&foreground), windows }
+    DockApp { key: group.to_string(), name: fallback_name(tasks), pinned: false, launch, icon, active, windows }
 }
 
 /// The middle island's items: the pinned apps in their given order (each with its windows when it is running), then the running apps
@@ -389,13 +397,17 @@ fn merge_with(pins: &[PinnedApp], groups: Vec<(String, Vec<Task>)>, foreground: 
     let mut items = Vec::new();
     for pin in pins {
         let hit = groups.iter().position(|g| g.as_ref().is_some_and(|(k, t)| pin_matches(pin, k, t)));
-        let (key, windows, running_icon) = match hit {
+        let (key, windows, active, running_icon) = match hit {
             Some(i) => {
                 let (k, t) = groups[i].take().unwrap_or_default();
-                let running_icon = if t.is_empty() { None } else { Some(running_app_with(&k, &t, foreground, &has_icon, knows_id).icon) };
-                (k, t.iter().map(|t| t.hwnd).collect::<Vec<_>>(), running_icon)
+                if t.is_empty() {
+                    (k, Vec::new(), false, None)
+                } else {
+                    let app = running_app_with(&k, &t, foreground, &has_icon, knows_id);
+                    (k, app.windows, app.active, Some(app.icon))
+                }
             }
-            None => (pin.aumid.clone().or_else(|| pin.exe.clone()).unwrap_or_else(|| pin.name.to_lowercase()), Vec::new(), None),
+            None => (pin.aumid.clone().or_else(|| pin.exe.clone()).unwrap_or_else(|| pin.name.to_lowercase()), Vec::new(), false, None),
         };
         // A pin's own icon still wins when it is a real icon (a shortcut's icon location, a program with resources). Only a file
         // without any icon of its own - the shell then hands out its generic document picture - yields to the running app's icon.
@@ -409,7 +421,7 @@ fn merge_with(pins: &[PinnedApp], groups: Vec<(String, Vec<Task>)>, foreground: 
             pinned: true,
             launch: Some(pin.launch.clone()),
             icon,
-            active: windows.contains(&foreground),
+            active,
             windows,
         }));
     }
@@ -423,10 +435,29 @@ fn merge_with(pins: &[PinnedApp], groups: Vec<(String, Vec<Task>)>, foreground: 
     items
 }
 
-/// The middle island's items as the user wants them (a Discord request, 2026-11-28): the Recycle Bin and Downloads left out
-/// (`hide_places`), the apps named in `ignored` left out ("chrome.exe, Spotify": a program's file name or the app's name, any case,
+/// Which of the middle island's places are hidden (`Settings::dock_hide_recycle_bin`, `Settings::dock_hide_downloads`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct HiddenPlaces {
+    pub recycle_bin: bool,
+    pub downloads: bool,
+}
+
+impl HiddenPlaces {
+    pub const NONE: Self = Self { recycle_bin: false, downloads: false };
+    pub const ALL: Self = Self { recycle_bin: true, downloads: true };
+
+    pub fn hides(self, place: Place) -> bool {
+        match place {
+            Place::RecycleBin => self.recycle_bin,
+            Place::Downloads => self.downloads,
+        }
+    }
+}
+
+/// The middle island's items as the user wants them (a Discord request, 2026-11-28): the Recycle Bin and/or Downloads left out
+/// (`hidden_places`), the apps named in `ignored` left out ("chrome.exe, Spotify": a program's file name or the app's name, any case,
 /// separated by commas or semicolons), and a line between the pinned apps and the running ones that are not pinned (`divider`). Pure.
-pub fn shape(items: Vec<DockItem>, hide_places: bool, ignored: &str, divider: bool) -> Vec<DockItem> {
+pub fn shape(items: Vec<DockItem>, hidden_places: HiddenPlaces, ignored: &str, divider: bool) -> Vec<DockItem> {
     let ignored: Vec<String> = ignored.split([',', ';']).map(|s| s.trim().to_lowercase()).filter(|s| !s.is_empty()).collect();
     let is_ignored = |a: &DockApp| {
         let file = match &a.launch {
@@ -447,17 +478,18 @@ pub fn shape(items: Vec<DockItem>, hide_places: bool, ignored: &str, divider: bo
     let mut out: Vec<DockItem> = items
         .into_iter()
         .filter(|i| match i {
-            DockItem::Place(_) => !hide_places,
+            DockItem::Place(p) => !hidden_places.hides(*p),
             DockItem::App(a) => !is_ignored(a),
             DockItem::Separator => true,
         })
         .collect();
-    if hide_places {
+    if !out.iter().any(|i| matches!(i, DockItem::Place(_))) {
         // (the line before the places separates nothing now)
         while matches!(out.last(), Some(DockItem::Separator)) {
             out.pop();
         }
     }
+    drop_lone_separator(&mut out);
     if divider {
         let last_pinned = out.iter().rposition(|i| matches!(i, DockItem::App(a) if a.pinned));
         let first_running = out.iter().position(|i| matches!(i, DockItem::App(a) if !a.pinned));
@@ -531,11 +563,14 @@ mod shape_tests {
     #[test]
     fn the_middle_island_follows_the_users_choices() {
         let items = || vec![app("Code", "code.exe", true), app("Chrome", "chrome.exe", false), app("Spotify", "spotify.exe", false), DockItem::Separator, DockItem::Place(Place::RecycleBin), DockItem::Place(Place::Downloads)];
-        assert_eq!(names(&shape(items(), false, "", false)), names(&items()), "nothing asked: as it was");
-        assert_eq!(names(&shape(items(), true, "", false)), ["Code", "Chrome", "Spotify"], "no places, and no line before them");
-        assert_eq!(names(&shape(items(), false, "chrome.exe; SPOTIFY", false)), ["Code", "|", "RecycleBin", "Downloads"], "by file name or by name");
-        assert_eq!(names(&shape(items(), true, "chrome", true)), ["Code", "|", "Spotify"], "a line between the pinned and the running");
-        assert_eq!(names(&shape(items(), true, "spotify, chrome", true)), ["Code"], "no running app left: no line");
+        assert_eq!(names(&shape(items(), HiddenPlaces::NONE, "", false)), names(&items()), "nothing asked: as it was");
+        assert_eq!(names(&shape(items(), HiddenPlaces::ALL, "", false)), ["Code", "Chrome", "Spotify"], "no places, and no line before them");
+        assert_eq!(names(&shape(items(), HiddenPlaces { recycle_bin: true, downloads: false }, "", false)), ["Code", "Chrome", "Spotify", "|", "Downloads"], "only the Recycle Bin hidden: Downloads and the line stay");
+        assert_eq!(names(&shape(items(), HiddenPlaces { recycle_bin: false, downloads: true }, "", false)), ["Code", "Chrome", "Spotify", "|", "RecycleBin"], "only Downloads hidden: the Recycle Bin and the line stay");
+        assert_eq!(names(&shape(items(), HiddenPlaces { recycle_bin: true, downloads: false }, "code; chrome; spotify", false)), ["Downloads"], "all apps ignored with one place left: no lone leading line");
+        assert_eq!(names(&shape(items(), HiddenPlaces::NONE, "chrome.exe; SPOTIFY", false)), ["Code", "|", "RecycleBin", "Downloads"], "by file name or by name");
+        assert_eq!(names(&shape(items(), HiddenPlaces::ALL, "chrome", true)), ["Code", "|", "Spotify"], "a line between the pinned and the running");
+        assert_eq!(names(&shape(items(), HiddenPlaces::ALL, "spotify, chrome", true)), ["Code"], "no running app left: no line");
         let store = || {
             vec![DockItem::App(DockApp {
                 key: "SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify".into(),
@@ -547,7 +582,7 @@ mod shape_tests {
                 active: false,
             })]
         };
-        assert!(shape(store(), true, "Spotify.exe", false).is_empty(), "a Store app by the program name people know");
+        assert!(shape(store(), HiddenPlaces::ALL, "Spotify.exe", false).is_empty(), "a Store app by the program name people know");
     }
 }
 
@@ -673,6 +708,24 @@ mod tests {
 
     fn apps(items: &[DockItem]) -> Vec<&DockApp> {
         items.iter().filter_map(|i| if let DockItem::App(a) = i { Some(a) } else { None }).collect()
+    }
+
+    #[test]
+    fn only_a_non_minimized_foreground_window_gets_the_wide_mark() {
+        let exe = r"C:\d\discord.exe";
+        for pins in [vec![], vec![pin("Discord", Some(exe), None)]] {
+            let mut first = task(10, exe, None);
+            first.minimized = true;
+            for (foreground, minimized, active) in [(0, false, false), (99, false, false), (11, false, true), (10, true, false), (10, false, false)] {
+                let mut second = task(11, exe, None);
+                second.minimized = minimized;
+                let items = merge_with(&pins, vec![group(vec![first.clone(), second])], foreground, |_| true, &|_| false);
+                let a = apps(&items);
+                assert_eq!(a.len(), 1);
+                assert_eq!(a[0].windows, vec![10, 11]);
+                assert_eq!(a[0].active, active, "foreground {foreground}, second minimized {minimized}");
+            }
+        }
     }
 
     #[test]
@@ -803,6 +856,31 @@ mod tests {
         let items = merge(&[web, browser], vec![group(vec![tab])], 0);
         assert!(matches!(&items[0], DockItem::App(a) if a.windows.is_empty()));
         assert!(matches!(&items[1], DockItem::App(a) if a.windows == vec![2]));
+    }
+
+    #[test]
+    fn a_store_app_hosted_by_edge_keeps_its_own_place() {
+        const EDGE: &str = r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe";
+        const PRIME: &str = "AmazonVideo.PrimeVideo_pwbj9vvecjh7j!App";
+        let edge = pin("Microsoft Edge", Some(EDGE), Some("msedge"));
+        let prime = pin("Prime Video", Some(EDGE), Some(PRIME));
+        let prime_window = task(1, EDGE, Some(PRIME));
+        let edge_window = task(2, EDGE, Some("msedge"));
+        let items = merge(&[edge.clone(), prime.clone()], vec![group(vec![prime_window.clone()]), group(vec![edge_window.clone()])], 0);
+        let a = apps(&items);
+        assert_eq!(a.len(), 2);
+        assert_eq!(a[0].windows, vec![2], "Edge keeps its own window");
+        assert_eq!(a[1].windows, vec![1], "the Store app has its window");
+        let items = merge(&[edge], vec![group(vec![prime_window])], 0);
+        let a = apps(&items);
+        assert_eq!(a.len(), 2, "the Store app stands on its own when only Edge is pinned");
+        assert!(a[0].windows.is_empty(), "the Edge pin stays empty");
+        assert_eq!(a[1].windows, vec![1]);
+        let items = merge(&[prime], vec![group(vec![edge_window])], 0);
+        let a = apps(&items);
+        assert_eq!(a.len(), 2, "Edge stands on its own when only the Store app is pinned");
+        assert!(a[0].windows.is_empty(), "the Store app pin stays empty");
+        assert_eq!(a[1].windows, vec![2]);
     }
 
     #[test]
