@@ -48,6 +48,11 @@ pub fn windows_theme_glyph(glyph: char, size: Pixels) -> AnyElement {
 pub fn windows_theme_icon_glyph(icon: L) -> Option<char> {
     let path = icon.path();
     let name = path.strip_prefix("icons/")?.strip_suffix(".svg")?;
+    windows_theme_glyph_named(name)
+}
+
+/// [`windows_theme_icon_glyph`] by the icon's name.
+pub fn windows_theme_glyph_named(name: &str) -> Option<char> {
     let glyph = match name {
         "arrow-left" => 0xE72B,
         "arrow-right" => 0xE72A,

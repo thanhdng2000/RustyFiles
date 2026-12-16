@@ -1011,6 +1011,13 @@ impl ImageCache {
         r
     }
 
+    /// fork, Commander mode: the shell's picture every plain folder has, for a folder without a path.
+    pub fn windows_folder_ui(&mut self, px: u32, cx: &mut Context<Self>) -> Option<Arc<RenderImage>> {
+        let path = rf_win::thumbs::stand_in(true, "");
+        let e = Entry::new(&path.file_name()?.to_string_lossy(), rf_core::EntryKind::Dir, 0, 0, 0, 0x10);
+        self.windows_icon(path.parent()?, &e, ui_px(px), cx)
+    }
+
     pub fn cancel_pending(&mut self) {
         self.pool.clear();
         let map = &mut self.map;

@@ -4461,7 +4461,7 @@ impl Workspace {
         let mut tab_claimed = false;
         let windows_theme = cx.global::<crate::settings::Settings>().windows_file_explorer_theme;
         // Windows' pictures on the tabs whenever the sidebar shows them, so a tab matches its folder there (issue 1211)
-        let windows_icons = windows_theme || cx.global::<crate::settings::Settings>().sidebar_windows_icons;
+        let windows_icons = crate::commander_icons::windows_icons(windows_theme || cx.global::<crate::settings::Settings>().sidebar_windows_icons);
         // Maximized: the strip above the tabs is theirs (Settings > "Tabs reach the top of the screen"), so the pointer thrown to the top
         // edge lands on a tab, as in browsers. How high that strip is: the row's height less the tab and the 2 px under it.
         let reach_top = window.is_maximized() && cx.global::<crate::settings::Settings>().tabs_reach_top;
@@ -4489,6 +4489,8 @@ impl Workspace {
             } else {
                 None
             };
+            // fork, Commander mode: the shell's picture for every place a tab can show
+            let shell_tab_icon = shell_tab_icon.or_else(|| self.commander_place_icon(&location, 16, cx));
             let windows_home_tab = windows_icons && matches!(&location, Location::Home);
             let term_dir = tab_terminal.then(|| tab_terminal_dir(&location)).flatten().filter(|_| !pinned);
             let path_title: Option<SharedString> = tab_dir.as_ref().filter(|_| tab_path && custom.is_none()).map(|d| d.display().to_string().into());
@@ -5075,7 +5077,9 @@ impl Workspace {
         } else {
             None
         };
-        let windows_home_tab = windows_theme && matches!(&location, Location::Home);
+        // fork, Commander mode: the shell's picture for every place a tab can show
+        let shell_tab_icon = shell_tab_icon.or_else(|| self.commander_place_icon(&location, 16, cx));
+        let windows_home_tab = (windows_theme || crate::commander::enabled()) && matches!(&location, Location::Home);
         let tab_terminal = cx.global::<crate::settings::Settings>().tab_terminal_button;
         let tab_path = cx.global::<crate::settings::Settings>().tab_shows_path;
         let dual_tab_titles = cx.global::<crate::settings::Settings>().dual_pane_tab_titles;
@@ -7374,7 +7378,7 @@ impl Workspace {
         let eject_id = id.clone();
         let eject_hover = p.pressed;
         // Windows' own pictures: the Explorer look's, or the other look's with its switch on (issue 1211)
-        let windows_icons = windows_theme || cx.global::<crate::settings::Settings>().sidebar_windows_icons;
+        let windows_icons = crate::commander_icons::windows_icons(windows_theme || cx.global::<crate::settings::Settings>().sidebar_windows_icons);
         let windows_home = windows_icons && matches!(&target, Location::Home);
         let recycle_icon_watch = windows_icons && matches!(&target, Location::RecycleBin);
         let shell_icon = if windows_icons {
@@ -7410,6 +7414,9 @@ impl Workspace {
         } else {
             None
         };
+        // fork, Commander mode: Home and the libraries too
+        let shell_icon = shell_icon.or_else(|| self.commander_place_icon(&target, if rail { 18 } else { 16 }, cx));
+        let explorer_text = crate::commander::enabled().then(crate::commander_icons::base_text_px);
         let tag_dot = target3.path().filter(|p| p.parent().is_some()).and_then(|p| crate::tags::first_color(p, cx));
         h_flex()
             .id(id)
@@ -7434,6 +7441,8 @@ impl Workspace {
             .when(text_percent != 0, |d| {
                 if metrics { d.text_size(px(12. * text_scale)) } else { d.text_size(px(14. * text_scale)).line_height(px((20. * text_scale).round())) }
             })
+            // fork, Commander mode: Explorer's size
+            .when_some(explorer_text, |d, size| d.text_size(px(size * text_scale)))
             .relative()
             .when(fluent, |d| d.bg(p.selection).child(theme::selection_pill(p)))
             .when(keyboard_cursor, |d| d.child(div().absolute().inset_0().rounded(theme::RADIUS_SM).border_1().border_color(p.accent)))
@@ -8149,6 +8158,8 @@ impl Workspace {
                                 d.text_size(px(14. * text_scale)).line_height(px((20. * text_scale).round()))
                             }
                         })
+                        // fork, Commander mode: Explorer's size
+                        .when(crate::commander::enabled(), |d| d.text_size(px(crate::commander_icons::base_text_px() * text_scale)))
                         .child(
                             h_flex()
                                 .flex_1()
@@ -9998,7 +10009,7 @@ impl Render for Workspace {
         }
         crate::image_cache::set_ui_scale(window.scale_factor());
         // the text size (Settings > Appearance, issue 89): the window's base size, which the texts are given in
-        let rem = crate::settings::rem_for(cx.global::<crate::settings::Settings>().text_percent);
+        let rem = crate::settings::rem_for(cx.global::<crate::settings::Settings>().text_percent) * crate::commander_icons::interface_scale();
         if f32::from(window.rem_size()) != rem {
             window.set_rem_size(px(rem));
         }

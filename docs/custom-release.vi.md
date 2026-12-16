@@ -30,6 +30,10 @@ Thanh thao tác F3–F8 và Alt+F4 nằm ở đáy cửa sổ, hỗ trợ bấm 
 
 Khi nhận liên kết mở thư mục từ bên ngoài, RustyFiles tìm thư mục đó trong các tab và cả hai khung của mọi cửa sổ. Nếu tìm thấy, ứng dụng đưa cửa sổ lên trước và focus đúng tab/khung. Khi không tìm thấy, ứng dụng dùng cài đặt mở thư mục bên ngoài như trước.
 
+### Icon và font của Windows Explorer
+
+Khi bật Commander mode, icon tệp, thư mục, ổ đĩa, Home và Thùng rác lấy từ shell Windows. Icon nút, thanh công cụ và menu lấy từ font Segoe Fluent Icons (Windows 10: Segoe MDL2 Assets). Chữ dùng font "icon title" của Windows (thường là Segoe UI 9 pt), riêng danh sách và sidebar dùng cả cỡ chữ đó. "Text size" trong Accessibility của Windows cũng được tính (menu, thanh công cụ và trang cài đặt tối đa 125 %, danh sách tối đa 17,5 px). Font chọn tay trong Settings vẫn được ưu tiên. Gói icon và theme folder bị bỏ qua. Icon không có glyph cùng nghĩa giữ hình cũ. GPUI giữ icon đã vẽ theo tên, nên sau khi bật hoặc tắt chế độ cần mở lại ứng dụng để mọi nút đổi hết.
+
 ## Vị trí mã
 
 Logic Commander nằm trong các tệp riêng. Tệp upstream chỉ giữ các lời gọi ngắn (đánh dấu bằng chú thích `fork`), mỗi lời gọi kiểm tra `crate::commander::enabled()`.
@@ -39,6 +43,8 @@ Logic Commander nằm trong các tệp riêng. Tệp upstream chỉ giữ các l
 | `crates/rf-app/src/commander.rs` | Cờ bật/tắt, các action `FocusFolderTree`/`ViewFile`/`MoveOrRename`, toàn bộ phím của chế độ (context `FolderView && commander` và `Sidebar`), nhãn phím, phím ←/→ của hộp hỏi trùng tên, test. |
 | `crates/rf-app/src/commander_workspace.rs` | Module con của `workspace.rs`: Tab/Shift+Tab/Ctrl+Tab, con trỏ thanh bên, thanh F3–F8, F3/F4/F6, câu hỏi trước F5/F6, tìm thư mục đã mở khi nhận liên kết ngoài. |
 | `crates/rf-app/src/folder_view/commander.rs` | Module con của `folder_view.rs`: con trỏ tách khỏi đánh dấu, dòng `[..]`, `move_vertical`. |
+| `crates/rf-app/src/commander_icons.rs` | Nguồn icon `Assets` (bảng tên icon → glyph), icon shell cho tab/sidebar, font và cỡ chữ Explorer, test. |
+| `crates/rf-win/src/icon_font.rs` | Đọc hình glyph từ font icon của Windows thành SVG, đọc font Explorer. |
 | `crates/rf-app/src/commander_transfer.rs` | Module con của `transfer_view.rs`: bàn phím cho câu hỏi copy/move. |
 
 | Tệp upstream có lời gọi | Lời gọi |
@@ -52,6 +58,9 @@ Logic Commander nằm trong các tệp riêng. Tệp upstream chỉ giữ các l
 | `transfer_view.rs` | Khai báo module, tham số `keyboard` cho `strip`/`cards`/`card`. |
 | `conflict_dialog.rs` | `commander::dialog_key`. |
 | `command_palette.rs` | `commander::key_label` cho Yenile/F5, Panel değiştir/F6, Diğer panele kopyala/F5. |
+| `lib.rs`, `look/app.rs` | `with_assets(commander_icons::Assets)`. |
+| `settings.rs` (icon/font) | `icon_theme`, `windows_placeholder_icons`, `effective_windows_preview_icons`, `list_text_px`, `apply_component_theme`, xóa cache icon khi đổi chế độ. |
+| `workspace.rs`, `sidebar_tree.rs`, `folder_view.rs`, `bookmarks_bar.rs`, `themes.rs`, `icons.rs`, `image_cache.rs` (icon) | Các lời gọi `commander_icons::*`, `commander_place_icon`, `windows_folder_ui`, `windows_theme_glyph_named`. |
 | `rf-win/src/shell.rs` | `has_user_open_choice` (F3). |
 
 ## Kiểu dock
@@ -64,7 +73,7 @@ Khi có code này: trong Settings → Dock → Dock style, chọn **RustyFiles**
 
 1. Trong checkout trên, xem `git status --short --branch`. Lưu thay đổi đã có trước khi hợp nhất.
 2. Chạy `git fetch upstream main`, rồi dùng `git rev-list --left-right --count HEAD...upstream/main` để xác định độ lệch. Hợp nhất upstream trên nhánh Commander. Khi gặp xung đột, giữ cả xử lý con trỏ/focus tùy chỉnh và hành vi mới của upstream.
-3. Chạy `cargo +stable check --locked -p rf-app --bin rustyfiles` và `cargo +stable build --release --locked -p rf-app --bin rustyfiles --bin directlook`. EXE nằm tại `target/release` trong checkout. Kiểm tra thời điểm tạo để phân biệt với bản cũ.
+3. Chạy `cargo +stable check --locked -p rf-app --bin rustyfiles` và `cargo +stable build --release --locked -p rf-app --bin rustyfiles --bin directlook`. EXE nằm tại `target/release` trong checkout. Kiểm tra thời điểm tạo để phân biệt với bản cũ. Khi chép vào `%LOCALAPPDATA%\rustyfiles\current`, giữ "Download updates automatically" ở Off: bộ cập nhật so phiên bản trong `current\sq.version`, và bản beta tự nhận cả bản beta của upstream, nên bản custom có thể bị ghi đè.
 4. Dùng hai thư mục mẫu để kiểm tra ↑/↓, Space, Esc, `[..]` + Enter ở cả hai khung và thư mục rỗng. Thử Tab khi sidebar ẩn/hiện, Ctrl+Tab từ cả hai khung, Space trên ổ đĩa, F5/F6 với tên trùng và chọn Skip bằng ←/→ rồi Enter. Đối chiếu nội dung nguồn và đích.
 5. Build thành công chỉ xác nhận biên dịch. Ghi riêng kết quả chạy giao diện. Với merge `656a1a6d`, `cargo check` đã qua và chưa xác nhận các thao tác bằng giao diện.
 

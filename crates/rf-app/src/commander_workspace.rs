@@ -31,6 +31,17 @@ impl CommanderState {
     }
 }
 
+impl Workspace {
+    /// The shell's picture of a place, for the tabs and the sidebar (see `commander_icons::place_icon`).
+    pub(super) fn commander_place_icon(&self, place: &Location, size: u32, cx: &mut Context<Self>) -> Option<std::sync::Arc<RenderImage>> {
+        if !crate::commander::enabled() {
+            return None;
+        }
+        let state = crate::places::recycle_icon_state(self.places.read(cx).recycle_full);
+        self.images.update(cx, |images, cx| crate::commander_icons::place_icon(images, place, state, size, cx))
+    }
+}
+
 /// A folder asked for from outside (a link, another program) that a tab already shows, in either pane of any window: that tab and
 /// pane come to the front instead of a new tab. `true` when one was found.
 pub(super) fn focus_open_folder(loc: &Location, select: bool, cx: &mut App) -> bool {

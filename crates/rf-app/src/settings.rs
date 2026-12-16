@@ -2614,6 +2614,10 @@ pub fn home_recent_own_menu() -> bool {
 
 /// Settings › "Windows' icons while pictures load", read where there is no `App` at hand.
 pub fn windows_placeholder_icons() -> PlaceholderIconsPref {
+    // fork, Commander mode: nothing of ours stands in for Windows' icons
+    if crate::commander::enabled() {
+        return PlaceholderIconsPref::All;
+    }
     PlaceholderIconsPref::from_u8(WINDOWS_PLACEHOLDER_ICONS.load(Ordering::Relaxed))
 }
 
@@ -2644,6 +2648,10 @@ pub fn explorer_metrics() -> bool {
 
 /// The size of the list's text: Explorer's 12 px with its measures, else `text_sm`.
 pub fn list_text_px(window: &Window) -> Pixels {
+    // fork, Commander mode: Explorer's size
+    if let Some(size) = crate::commander_icons::text_px(window) {
+        return size;
+    }
     if explorer_metrics() { px(12.) } else { px(f32::from(window.rem_size()) * 0.875) }
 }
 
@@ -2655,7 +2663,8 @@ pub fn compact_menus() -> bool {
 /// Settings › Appearance › "Text size" as the base size (rem) of a window: the popup menus and lists open windows of their own, which
 /// do not get the main window's, so they set it from here and size their rows by [`text_scale`].
 pub fn text_rem() -> f32 {
-    rem_for(TEXT_PERCENT.load(Ordering::Relaxed))
+    // (fork: Windows' own "Text size" too while Commander mode is on)
+    rem_for(TEXT_PERCENT.load(Ordering::Relaxed)) * crate::commander_icons::interface_scale()
 }
 
 /// The text size as a factor of the usual (0.75 to 1.25), for the measures given in px.
@@ -2785,6 +2794,10 @@ fn set_effective_dark(dark: bool) {
 
 /// Read without a `Settings` global, for the shared icon cache.
 pub fn icon_theme() -> IconThemePref {
+    // fork, Commander mode: no icon pack, Windows' pictures only
+    if crate::commander::enabled() {
+        return IconThemePref::Windows;
+    }
     match ICON_THEME.load(Ordering::Relaxed) {
         2 => IconThemePref::Freedesktop,
         _ => IconThemePref::Windows,
@@ -3065,6 +3078,10 @@ impl Settings {
 
     /// Which items use Windows' icons in the preview pane: the independent override when set, otherwise [`Self::windows_placeholder_icons`].
     pub fn effective_windows_preview_icons(&self) -> PlaceholderIconsPref {
+        // fork, Commander mode
+        if crate::commander::enabled() {
+            return PlaceholderIconsPref::All;
+        }
         self.windows_preview_icons.unwrap_or(self.windows_placeholder_icons)
     }
 
@@ -3280,6 +3297,9 @@ pub fn apply_component_theme(cx: &mut App) {
     };
     if let Some(f) = cx.global::<Settings>().font.clone() {
         Theme::update(cx, |t| t.font_family = f.into());
+    } else if let Some(f) = crate::commander_icons::font() {
+        // fork, Commander mode: the font Explorer writes with
+        Theme::update(cx, |t| t.font_family = f.into());
     } else if explorer_font {
         // with Explorer's measures, its typeface too: the classic File Explorer writes in Segoe UI, not in Windows 11's Segoe UI
         // Variable (other shapes, side by side)
@@ -3325,7 +3345,7 @@ pub fn update(cx: &mut App, f: impl FnOnce(&mut Settings)) {
     }
     s.apply_side_effects();
     apply_component_theme(cx);
-    let icon_pack_changed = s.icon_theme != old.icon_theme || s.icon_theme_pack != old.icon_theme_pack;
+    let icon_pack_changed = s.icon_theme != old.icon_theme || s.icon_theme_pack != old.icon_theme_pack || s.commander_mode != old.commander_mode;
     let theme_changed = s.theme != old.theme;
     std::thread::spawn(move || {
         s.save();

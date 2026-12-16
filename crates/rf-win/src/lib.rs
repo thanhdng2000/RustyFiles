@@ -76,6 +76,8 @@ pub mod nameindex;
 pub mod netprobe;
 pub mod organize;
 pub mod osver;
+// fork: Commander mode's icons and font
+pub mod icon_font;
 pub mod pkgverbs;
 pub mod portable;
 pub mod neighbours;

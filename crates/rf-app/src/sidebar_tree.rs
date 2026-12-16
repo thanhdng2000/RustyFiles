@@ -903,7 +903,7 @@ impl SidebarTree {
         // Windows' own pictures for the roots: the Explorer look's, or the other look's with its switch on (issue 1211)
         let windows_icons = {
             let s = cx.global::<crate::settings::Settings>();
-            s.windows_file_explorer_theme || s.sidebar_windows_icons
+            crate::commander_icons::windows_icons(s.windows_file_explorer_theme || s.sidebar_windows_icons)
         };
         let root_drive_icon = (windows_icons
             && matches!(root, Some(RootKind::Fixed | RootKind::Removable | RootKind::Network | RootKind::Optical)))
@@ -913,6 +913,18 @@ impl SidebarTree {
             })
         })
         .flatten();
+        // fork, Commander mode: every folder has the shell's picture, the profile's and an external drive's too
+        let folder_picture = if folder_picture.is_none() && crate::commander::enabled() {
+            self.images.update(cx, |c, cx| match root {
+                Some(_) => c.shell_icon_ui(&info.path.to_string_lossy(), 16, cx),
+                None => {
+                    let e = rf_core::Entry::new(&name, rf_core::EntryKind::Dir, 0, 0, 0, 0x10);
+                    c.windows_icon(dir, &e, crate::image_cache::row_icon_px(), cx)
+                }
+            })
+        } else {
+            folder_picture
+        };
         let windows_home = windows_icons && root == Some(RootKind::Profile);
         let icon_color = match root {
             Some(RootKind::Profile) => p.accent,
@@ -959,6 +971,8 @@ impl SidebarTree {
             .items_center()
             .rounded(theme::RADIUS_SM)
             .text_sm()
+            // fork, Commander mode: Explorer's size
+            .when(crate::commander::enabled(), |d| d.text_size(px(crate::commander_icons::base_text_px())))
             .relative()
             .when(cut < 0., |d| d.overflow_hidden())
             .when(selected && lens.is_none(), |d| d.bg(p.selection).child(theme::selection_pill(p)))

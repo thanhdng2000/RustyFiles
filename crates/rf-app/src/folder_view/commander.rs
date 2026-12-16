@@ -93,6 +93,7 @@ impl FolderView {
                 row.child(div().absolute().inset_0().rounded(theme::RADIUS_SM).border_1().border_color(p.accent))
             })
             .child(Icon::new(L::ArrowUp).size(px(16.)).text_color(p.text))
+            .text_size(crate::settings::list_text_px(window))
             .child("[..]")
             .on_mouse_down(MouseButton::Left, cx.listener(|this, ev: &MouseDownEvent, window, cx| {
                 this.commit_rename_if_open(window, cx);

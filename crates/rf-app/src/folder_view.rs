@@ -6069,7 +6069,7 @@ impl FolderView {
         });
         // Settings › "Windows' icons while pictures load": until the tile's own picture comes, Windows' icon for the type (one for
         // every plain folder, one per file type) instead of ours
-        let placeholder = thumb.is_none() && cx.global::<crate::settings::Settings>().windows_placeholder_icons.applies(e.is_dir());
+        let placeholder = thumb.is_none() && crate::settings::windows_placeholder_icons().applies(e.is_dir());
         let thumb = if placeholder {
             self.parent_of(ei).map(|d| d.to_path_buf()).and_then(|d| self.images.update(cx, |c, cx| c.windows_icon(&d, e, thumb_px, cx)))
         } else {
@@ -6388,7 +6388,7 @@ impl FolderView {
                         .min_w_0()
                         .gap(px(CARD_LINE_GAP))
                         // (with Explorer's measures the name is in the list's 12 px and not heavier, as Explorer's Content and Tiles views write it)
-                        .child(div().map(|d| if crate::settings::explorer_metrics() { d.text_size(px(12.)) } else { d.text_sm().font_weight(FontWeight::MEDIUM) }).line_height(px(CARD_NAME_LINE)).whitespace_nowrap().overflow_hidden().text_ellipsis().when(dim, |d| d.opacity(0.6)).on_mouse_down(MouseButton::Left, cx.listener(|this, _: &MouseDownEvent, _, _| this.name_hit = true)).child(name_text.clone()))
+                        .child(div().map(|d| if crate::settings::explorer_metrics() || crate::commander::enabled() { d.text_size(list_text) } else { d.text_sm().font_weight(FontWeight::MEDIUM) }).line_height(px(CARD_NAME_LINE)).whitespace_nowrap().overflow_hidden().text_ellipsis().when(dim, |d| d.opacity(0.6)).on_mouse_down(MouseButton::Left, cx.listener(|this, _: &MouseDownEvent, _, _| this.name_hit = true)).child(name_text.clone()))
                         .children(facts.unwrap_or_default().into_iter().map(|t| div().text_xs().line_height(px(CARD_FACT_LINE)).text_color(p.text_secondary).whitespace_nowrap().overflow_hidden().text_ellipsis().child(t))),
                 )
                 .children(mark),
@@ -10378,7 +10378,8 @@ impl FolderView {
         let places = self.places.read(cx);
         let pinned = places.pinned.clone();
         let drives = places.drives.clone();
-        let windows_file_explorer_theme = cx.global::<crate::settings::Settings>().windows_file_explorer_theme;
+        // (fork: Commander mode has Explorer's pictures here too)
+        let windows_file_explorer_theme = crate::commander_icons::windows_icons(cx.global::<crate::settings::Settings>().windows_file_explorer_theme);
         let devices = places.devices.clone();
         let network = places.network.clone();
         let (hidden, cleared, removed) = {
@@ -10847,7 +10848,7 @@ impl FolderView {
         } else {
             130.
         };
-        let windows_icons = cx.global::<crate::settings::Settings>().windows_placeholder_icons;
+        let windows_icons = crate::settings::windows_placeholder_icons();
         for (i, (r, time)) in recent.into_iter().zip(recent_times).enumerate() {
             // the marks item_icon gives a folder: a known or customised folder keeps its own Windows picture (issue 3025)
             let e = rf_core::Entry::new(&r.name, if r.is_dir { rf_core::EntryKind::Dir } else { rf_core::EntryKind::File }, 0, 0, 0, if r.is_dir { 0x10 | 0x1 } else { 0x20 });
@@ -11930,7 +11931,7 @@ fn static_column(
                             .when(is_dir && single_click != crate::settings::ClickPref::Never, |d| d.cursor_pointer())
                             // (with Explorer's measures the other columns write as the current one does: 12 px, the folder on the path not
                             // heavier)
-                            .map(|d| if crate::settings::explorer_metrics() { d.text_size(px(12.)) } else { d.text_sm() })
+                            .map(|d| if crate::commander::enabled() { d.text_size(px(crate::commander_icons::base_text_px())) } else if crate::settings::explorer_metrics() { d.text_size(px(12.)) } else { d.text_sm() })
                             .when(on, |d| d.bg(hover))
                             .when(on && !crate::settings::explorer_metrics(), |d| d.font_weight(FontWeight::MEDIUM))
                             .when(!on && alternating && i % 2 == 1, |d| d.bg(pal.stripe()))

@@ -203,6 +203,10 @@ fn field<'a>(p: &'a mut Palette, key: &str) -> Option<&'a mut Hsla> {
 /// The theme's picture for an item: a folder's, its extension's, or (for a file without a picture of its own, such as a
 /// program's) the theme's picture for every file.
 pub fn icon_file(is_dir: bool, ext: &str, own_picture: bool) -> Option<PathBuf> {
+    // fork, Commander mode: Windows' pictures only
+    if crate::commander::enabled() {
+        return None;
+    }
     let t = current()?;
     pick_icon(&t.icons, is_dir, ext, own_picture)
 }

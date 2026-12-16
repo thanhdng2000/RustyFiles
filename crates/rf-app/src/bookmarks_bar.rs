@@ -275,6 +275,10 @@ impl Workspace {
     fn bookmark_icon(&mut self, b: &Bookmark, p: &Palette, cx: &mut Context<Self>) -> (AnyElement, Option<Arc<RenderImage>>) {
         let folder_color = theme::kind_color(crate::icons::Category::Folder, p.dark);
         match b {
+            // fork, Commander mode: Windows' folder
+            Bookmark::Folder { .. } if let Some(picture) = self.images.update(cx, |im, cx| crate::commander_icons::folder_icon(im, 16, cx)) => {
+                (img(picture.clone()).size(px(16.)).flex_shrink_0().into_any_element(), Some(picture))
+            }
             Bookmark::Folder { .. } => (Icon::new(L::Folder).size(px(16.)).text_color(folder_color).into_any_element(), None),
             Bookmark::Link { target, .. } => match bookmarks::local_path(target) {
                 Some(path) => match self.images.update(cx, |im, cx| im.shell_icon_ui(&path.to_string_lossy(), 16, cx)) {
