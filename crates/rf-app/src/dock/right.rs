@@ -282,8 +282,14 @@ impl RightIsland {
             Some(s) => status_order::drawn(&s.dock_status_order, &s.dock_status_hidden, removable, languages, mode, super::sysstate::has_battery(cx)),
             None => status_order::drawn(&[], &[], removable, languages, mode, super::sysstate::has_battery(cx)),
         };
-        // the tray strip leaves Windows Security's own icon out while this button is drawn (tray_feed: no second shield)
-        super::tray_feed::SECURITY_BUTTON_SHOWN.store(list.contains(&Status::Security), std::sync::atomic::Ordering::Relaxed);
+        // the tray strip leaves Windows' own icon out while its button is drawn here, and takes it back when the user hides the
+        // button, so the icon falls back to the strip and its ^ panel instead of vanishing from both (issue 2741)
+        let buttons = rf_win::trayhost::own_icons::OwnButtons {
+            volume: list.contains(&Status::Volume),
+            network: list.contains(&Status::Network),
+            power: list.contains(&Status::Battery),
+        };
+        super::tray_feed::set_buttons_shown(buttons, list.contains(&Status::Security));
         list
     }
 
@@ -699,7 +705,8 @@ fn run_status(which: Status, cx: &mut App) {
         Status::Security => super::panel_parts::open_uri("windowsdefender:"),
         // (the island's own: `RightIsland::open_methods_menu`, `RightIsland::toggle_ime`)
         Status::Language | Status::ImeMode => {}
-        Status::Network | Status::Volume | Status::Battery => open_controls(cx),
+        Status::Volume => open_volume(cx),
+        Status::Network | Status::Battery => open_controls(cx),
     }
 }
 
@@ -1026,6 +1033,23 @@ fn open_controls(cx: &mut App) {
     }
 }
 
+/// Whether a click on the volume symbol opens our control centre with its mixer open (the setting "Ses simgesi uygulama seslerini
+/// açsın"; off by default).
+fn volume_opens_mixer(cx: &App) -> bool {
+    cx.try_global::<crate::settings::Settings>().is_some_and(|s| s.dock_volume_mixer)
+}
+
+/// What a click on the volume symbol does: as the network symbol's, or, with the setting above, the control centre with its mixer
+/// open: a user who had EarTrumpet for that wanted it in the one button he already clicks. The wheel over the symbol is the
+/// system's volume either way (`RightIsland::volume_scrolled`).
+fn open_volume(cx: &mut App) {
+    if own_control_centre(cx) && volume_opens_mixer(cx) {
+        super::panel::toggle_mixer_on(MonId::HOME, cx);
+    } else {
+        open_controls(cx);
+    }
+}
+
 /// A right click on the volume symbol: the output devices, to choose the one Windows plays to (issue 22). Our control centre opens
 /// with its list of them open; with Windows' own quick settings in use, it is Windows' sound page.
 fn open_output_devices(cx: &mut App) {
@@ -1170,7 +1194,7 @@ impl Render for RightIsland {
         // (keys are listened to, and focus tracked, only while a strip is drawn)
         let focus = tray.is_some().then(|| self.focus.get_or_insert_with(|| cx.focus_handle()).clone());
         // the New Year's snow on the island's glass (seasonal.rs; the box is exactly the glass), none while the merged bar has it
-        let snow = (crate::seasonal::on(cx) && !self.glass.borrow().merged() && !super::snow_strip::covers(self.mon, cx)).then(|| crate::seasonal::snow_cap(None, rf_win::dock::layout::radius() * k, pal.mix < 0.5));
+        let snow = (crate::seasonal::on_dock(cx) && !self.glass.borrow().merged() && !super::snow_strip::covers(self.mon, cx)).then(|| crate::seasonal::snow_cap(None, rf_win::dock::layout::radius() * k, pal.mix < 0.5));
         super::host::island_box(pal, fallback, k)
             .children(snow)
             // a right click: the island's menu for what is under the pointer (`island_menu`; Shift+Right-click always opens the full

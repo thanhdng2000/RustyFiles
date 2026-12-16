@@ -1150,6 +1150,12 @@ impl Render for DesktopView {
         crate::shell::timing::mark("desktop: first render");
         if !std::mem::replace(&mut self.focused_once, true) {
             window.focus(&self.focus, cx);
+            cx.observe_window_activation(window, |this, window, cx| {
+                if !window.is_window_active() {
+                    this.cancel_pointer(cx);
+                }
+            })
+            .detach();
         }
         // the item being renamed is gone (deleted, or renamed by another program): its box is not in the frame any more, so GPUI has
         // taken the keyboard away from it, and nothing would work until a click
@@ -1321,10 +1327,11 @@ impl Render for DesktopView {
             .text_color(p.text);
         let root = self.bind_actions(root, cx).child(area);
         let root = if self.cover.is_some() { root } else { root.child(self.status(&p, scaled)) };
-        // a dialog of ours that this window asked for (delete, open many, a rename's question or notice): the last child, over all.
-        // WHY IT IS HERE: `prompt::show` only stores the dialog; the window that asked has to draw it. The main window did, the
-        // desktop did not, so its dialogs took the keyboard and were never seen.
-        root.children(crate::prompt::current(window, cx))
+        // A dialog of ours that this window asked for stands last over all else. The prompt
+        // store and the conflict store only hold the dialog. The asking window has to draw
+        // it. The main window did and the desktop did not. Its dialogs took the keyboard
+        // and were never seen. A desktop move that met the same name waited the same way.
+        root.children(crate::prompt::current(window, cx)).children(crate::conflict_dialog::current(window, cx))
     }
 }
 

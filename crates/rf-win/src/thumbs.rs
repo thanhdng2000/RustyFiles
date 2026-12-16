@@ -250,13 +250,19 @@ fn shell_image(path: &Path, size: u32, kind: Kind) -> anyhow::Result<Bgra> {
     let w = wide(path);
     let factory: IShellItemImageFactory = unsafe { SHCreateItemFromParsingName(PCWSTR(w.as_ptr()), None)? };
     let sz = SIZE { cx: size as i32, cy: size as i32 };
+    // A folder preview is drawn by the shell at 256 px. Asked at a medium tile size it can come back flattened with no
+    // see through ground and the alpha check below then takes it for a black square and shows the plain folder instead
+    // (issue 2495: previews stood at small and large grid sizes and vanished at the medium ones). It is asked at its own
+    // size here and brought to the tile by fit_to on the worker.
+    let thumb_px = thumbnail_ask_px(size, matches!(kind, Kind::Thumbnail) && path.is_dir());
+    let thumb_sz = SIZE { cx: thumb_px as i32, cy: thumb_px as i32 };
     // An icon asked at a size it has no image for (53, 105 px: a tile at 175 %) is stretched by the shell itself, with a dark rim
     // around its edges; it is asked at the next size icons are drawn at and brought down here with a proper filter (issue 253).
     let icon_px = icon_step(size);
     let icon_sz = SIZE { cx: icon_px as i32, cy: icon_px as i32 };
     let hbmp = match kind {
         Kind::Icon => unsafe { factory.GetImage(icon_sz, SIIGBF_ICONONLY | SIIGBF_BIGGERSIZEOK)? },
-        Kind::Thumbnail => match unsafe { factory.GetImage(sz, SIIGBF(SIIGBF_THUMBNAILONLY.0 | SIIGBF_RESIZETOFIT.0 | SIIGBF_BIGGERSIZEOK.0)) } {
+        Kind::Thumbnail => match unsafe { factory.GetImage(thumb_sz, SIIGBF(SIIGBF_THUMBNAILONLY.0 | SIIGBF_RESIZETOFIT.0 | SIIGBF_BIGGERSIZEOK.0)) } {
             Ok(h) => h,
             Err(_) => {
                 // A common picture the shell gives no thumbnail for is decoded here before it falls back to its icon (issue 1440:
@@ -305,6 +311,12 @@ fn is_common_picture(path: &Path) -> bool {
 
 /// The sizes icons come in (Windows' image lists and the usual .ico sizes): an icon asked at another size is asked at the next one up.
 const ICON_STEPS: [u32; 10] = [16, 20, 24, 32, 40, 48, 64, 96, 128, 256];
+
+/// The size a thumbnail is asked of the shell at. A folder preview is asked at 256 px at the least so it keeps its
+/// see through ground at every tile size (issue 2495). Every other picture is asked at the size wanted. Pure.
+fn thumbnail_ask_px(size: u32, folder: bool) -> u32 {
+    if folder { size.max(256) } else { size }
+}
 
 /// The icon size to ask the shell for, for a picture `size` px big.
 fn icon_step(size: u32) -> u32 {
@@ -446,9 +458,54 @@ pub fn folder_has_own_icon(attrs: u32) -> bool {
     attrs & (READONLY | SYSTEM) != 0
 }
 
-/// Extensions whose icon differs per file (must not be cached by extension).
+/// Extensions whose icon differs per file. They must not be cached by extension. CorelDRAW gives each CDR file a picture of its own design as its icon (issue 1966). Cached by extension the first design stood for every CDR file.
+/// A type that says so in the registry is one too (issue 2692: Cimatron `.elt` files each carry an icon of their own, and the first
+/// one stood for all of them).
 pub fn has_unique_icon(ext: &str) -> bool {
-    matches!(ext, "exe" | "lnk" | "ico" | "url" | "cur" | "ani" | "scr" | "cpl" | "msc" | "appref-ms" | "website")
+    matches!(ext, "exe" | "lnk" | "ico" | "url" | "cur" | "ani" | "scr" | "cpl" | "msc" | "appref-ms" | "website" | "cdr") || registered_per_file_icon(ext)
+}
+
+/// Whether a type's registered `DefaultIcon` is `%1` (the file itself holds its icon, as an .exe does), or a program registered an
+/// icon handler for it (`ShellEx\IconHandler`, asked for each file). Read once for each extension and kept until the program ends. A
+/// type with neither keeps one shared icon for all its files, as before.
+fn registered_per_file_icon(ext: &str) -> bool {
+    static KNOWN: Mutex<Option<std::collections::HashMap<String, bool>>> = Mutex::new(None);
+    if ext.is_empty() || ext.len() > 32 || !ext.chars().all(|c| c.is_alphanumeric() || matches!(c, '-' | '_' | '+' | '~')) {
+        return false;
+    }
+    if let Some(&known) = KNOWN.lock().get_or_insert_with(Default::default).get(ext) {
+        return known;
+    }
+    // (asked outside the lock, as `has_provider` does)
+    let found = icon_registration(ext);
+    KNOWN.lock().get_or_insert_with(Default::default).insert(ext.to_string(), found);
+    found
+}
+
+/// Whether the text of a `DefaultIcon` value says that the icon is in the file itself: `%1`, with or without quotes or an icon index.
+fn is_file_icon_value(text: &str) -> bool {
+    let t = text.trim().trim_matches('"');
+    let t = t.strip_prefix('@').unwrap_or(t);
+    t == "%1" || t.strip_prefix("%1,").is_some_and(|i| i.trim().trim_start_matches('-').chars().all(|c| c.is_ascii_digit()))
+}
+
+fn icon_registration(ext: &str) -> bool {
+    use windows::Win32::UI::Shell::{ASSOCF_NONE, ASSOCSTR, ASSOCSTR_DEFAULTICON, ASSOCSTR_SHELLEXTENSION, AssocQueryStringW};
+    let dotted = wide(&format!(".{ext}"));
+    let query = |what: ASSOCSTR, extra: Option<&[u16]>| -> Option<String> {
+        let mut buf = [0u16; 260];
+        let mut len = buf.len() as u32;
+        let extra = extra.map_or(PCWSTR::null(), |e| PCWSTR(e.as_ptr()));
+        // SAFETY: the strings end in a zero and `len` is the buffer's size in characters
+        let hr = unsafe { AssocQueryStringW(ASSOCF_NONE, what, PCWSTR(dotted.as_ptr()), extra, Some(windows::core::PWSTR(buf.as_mut_ptr())), &mut len) };
+        let end = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+        (hr == windows::Win32::Foundation::S_OK && end > 0).then(|| String::from_utf16_lossy(&buf[..end]))
+    };
+    if query(ASSOCSTR_DEFAULTICON, None).is_some_and(|v| is_file_icon_value(&v)) {
+        return true;
+    }
+    // IExtractIconW: the handler a program registered to give each file its icon
+    query(ASSOCSTR_SHELLEXTENSION, Some(&wide("{000214FA-0000-0000-C000-000000000046}"))).is_some()
 }
 
 pub struct Request {
@@ -523,8 +580,8 @@ fn urgent_image(path: &Path, size: u32, kind: Kind) -> Option<Bgra> {
 /// 1.5 s after the shell host had started. Read back from a file, an icon costs well under a millisecond. A shortcut's icon can
 /// change while the shortcut file does not (its program was updated), so an icon served from the file is made again once the
 /// workers have nothing else to do (`REFRESH`), and the file then holds the new one: a changed icon is late by one start at most.
-fn make_or_read(req: &Request) -> Option<Bgra> {
-    let make = || get_image(&req.path, req.size, req.kind).ok().map(|b| fit_to(b, kept_px(req.size, req.fit)));
+fn make_or_read(req: &Request) -> Option<Arc<Bgra>> {
+    let make = || get_image(&req.path, req.size, req.kind).ok().map(|b| Arc::new(fit_to(b, kept_px(req.size, req.fit))));
     let kind = match req.kind {
         Kind::Thumbnail => 1,
         Kind::ThumbnailOnly => 2,
@@ -547,7 +604,7 @@ fn make_or_read(req: &Request) -> Option<Bgra> {
                 }
             }
         }
-        return Some(b);
+        return Some(Arc::new(b));
     }
     let started = std::time::Instant::now();
     let made = make();
@@ -555,7 +612,7 @@ fn make_or_read(req: &Request) -> Option<Bgra> {
     if let Some(b) = &made
         && (started.elapsed() >= crate::thumb_disk::MIN_COST || kind == 4)
     {
-        crate::thumb_disk::put_safe(&store, &key, b);
+        crate::thumb_disk::put_later(store, key, b.clone());
     }
     made
 }
@@ -573,6 +630,7 @@ fn refresh_kept_icons(stack: &Mutex<Vec<Request>>, foreground: bool) {
         unsafe {
             let _ = SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN);
         }
+        thumb_limit::set_background(true);
     }
     while stack.lock().is_empty() {
         let Some(req) = REFRESH.lock().pop() else { break };
@@ -586,6 +644,7 @@ fn refresh_kept_icons(stack: &Mutex<Vec<Request>>, foreground: bool) {
         unsafe {
             let _ = SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_END);
         }
+        thumb_limit::set_background(false);
     }
 }
 
@@ -630,9 +689,35 @@ const ONE_FRAME: std::time::Duration = std::time::Duration::from_millis(12);
 /// The request to serve next: the newest frame's first. Newest first across frames keeps what was
 /// scrolled to ahead of what was scrolled past, but a frame asks for its tiles top to bottom, and
 /// taken newest first they filled a freshly opened folder from the bottom row up (#2396).
-fn take_next(stack: &mut Vec<Request>) -> Option<Request> {
-    let i = frame_start(stack, |r| r.queued)?;
+fn take_next(stack: &mut Vec<Request>, quick_only: bool) -> Option<Request> {
+    let i = next_index(stack, |r| r.queued, |r| !quick_only || is_quick(r))?;
     Some(stack.remove(i))
+}
+
+/// Whether a request is made here or by a picture type Windows reads quickly, rather than by a
+/// thumbnail handler a program registered for its type. A handler can answer slowly for seconds
+/// (a Rhino or SketchUp file, issue 2397), so these requests get a worker of their own below and
+/// are never left waiting behind as many slow handlers as there are workers.
+fn is_quick(req: &Request) -> bool {
+    matches!(req.kind, Kind::Icon)
+        || is_common_picture(&req.path)
+        || crate::embedded_thumb::handles(&req.path)
+        || crate::psd_thumb::handles(&req.path)
+        || req.path.extension().is_some_and(|e| e.eq_ignore_ascii_case("svg"))
+}
+
+/// The index `take_next` serves: the first request the caller may take in the newest frame that
+/// holds one, so a worker that takes only quick requests keeps the frame order of the rest.
+fn next_index<T>(stack: &[T], at: impl Fn(&T) -> std::time::Instant, may_take: impl Fn(&T) -> bool) -> Option<usize> {
+    let mut end = stack.len();
+    while end > 0 {
+        let start = frame_start(&stack[..end], &at)?;
+        if let Some(i) = (start..end).find(|&i| may_take(&stack[i])) {
+            return Some(i);
+        }
+        end = start;
+    }
+    None
 }
 
 fn frame_start<T>(stack: &[T], at: impl Fn(&T) -> std::time::Instant) -> Option<usize> {
@@ -646,11 +731,16 @@ fn frame_start<T>(stack: &[T], at: impl Fn(&T) -> std::time::Instant) -> Option<
 
 /// Worker pool for icon/thumbnail extraction. Newest requests are served first (they belong to what the user is
 /// looking at right now). The workers run in background mode (lowest CPU and I/O priority), all alike, so one slow
-/// file (a video, a big PDF) can hold a worker for seconds. A request marked `urgent` goes to a lane of its own
-/// instead: a couple of normal-priority threads that are started by the first such request, only a couple of requests deep.
+/// file (a video, a big PDF) can hold a worker for seconds. One worker more than asked for takes only the quick
+/// requests (`is_quick`): with every worker held by a slow thumbnail handler, the pictures of the same folder
+/// still fill in (issue 2397), and the slow files keep all the workers they had. A request marked `urgent` goes
+/// to a lane of its own instead: a couple of normal-priority threads that are started by the first such request,
+/// only a couple of requests deep.
 pub struct ThumbPool {
     stack: Arc<Mutex<Vec<Request>>>,
     wake: Sender<()>,
+    /// Wakes the quick worker alone, so it cannot take the wake a slow request sent the others.
+    wake_quick: Sender<()>,
     on_done: Arc<dyn Fn(Response) + Send + Sync>,
     lane: std::sync::OnceLock<Lane>,
 }
@@ -666,14 +756,16 @@ impl ThumbPool {
     pub fn with_priority(workers: usize, foreground: bool, on_done: impl Fn(Response) + Send + Sync + 'static) -> Self {
         let stack: Arc<Mutex<Vec<Request>>> = Arc::new(Mutex::new(Vec::new()));
         let (wake, rx): (Sender<()>, Receiver<()>) = crossbeam_channel::unbounded();
+        let (wake_quick, rx_quick): (Sender<()>, Receiver<()>) = crossbeam_channel::unbounded();
         let on_done: Arc<dyn Fn(Response) + Send + Sync> = Arc::new(on_done);
         keep_gdiplus_alive();
-        for i in 0..workers {
+        for i in 0..=workers {
+            let quick_only = i == workers;
             let stack = stack.clone();
-            let rx = rx.clone();
+            let rx = if quick_only { rx_quick.clone() } else { rx.clone() };
             let on_done = on_done.clone();
             std::thread::Builder::new()
-                .name(format!("rf-thumb-{i}"))
+                .name(if quick_only { "rf-thumb-quick".to_string() } else { format!("rf-thumb-{i}") })
                 .spawn(move || {
                     if !foreground {
                         unsafe {
@@ -681,28 +773,34 @@ impl ThumbPool {
                             let _ = SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN);
                             let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
                         }
+                        // (the shell calls this worker makes run on threads of their own: they start in background mode too)
+                        thumb_limit::set_background(true);
                     }
                     ensure_com();
                     while rx.recv().is_ok() {
                         loop {
-                            let req = take_next(&mut stack.lock());
+                            let req = take_next(&mut stack.lock(), quick_only);
                             let Some(req) = req else { break };
                             let started = std::time::Instant::now();
-                            let image = make_or_read(&req).map(Arc::new);
+                            let image = make_or_read(&req);
                             on_done(Response { key: req.key, image, dropped: false, waited: started - req.queued, took: started.elapsed(), urgent: false });
                         }
-                        refresh_kept_icons(&stack, foreground);
+                        // (not the quick worker: refreshing a kept icon can hold it as a slow handler would)
+                        if !quick_only {
+                            refresh_kept_icons(&stack, foreground);
+                        }
                     }
                 })
                 .ok();
         }
-        Self { stack, wake, on_done, lane: std::sync::OnceLock::new() }
+        Self { stack, wake, wake_quick, on_done, lane: std::sync::OnceLock::new() }
     }
 
     pub fn request(&self, req: Request) {
         if req.urgent {
             return self.request_urgent(req);
         }
+        let quick = is_quick(&req);
         let mut s = self.stack.lock();
         // Bound the backlog: drop the oldest (scrolled-away) requests.
         let dropped: Vec<Request> = if s.len() > 512 { s.drain(0..256).collect() } else { Vec::new() };
@@ -713,6 +811,9 @@ impl ThumbPool {
             (self.on_done)(Response { key: d.key, image: None, dropped: true, waited: d.queued.elapsed(), took: std::time::Duration::ZERO, urgent: d.urgent });
         }
         let _ = self.wake.send(());
+        if quick {
+            let _ = self.wake_quick.send(());
+        }
     }
 
     fn request_urgent(&self, req: Request) {
@@ -751,6 +852,33 @@ mod tests {
         assert_eq!(super::frame_start(&stack[..3], |x| *x), Some(0));
         assert_eq!(super::frame_start(&[ms(5)], |x| *x), Some(0));
         assert_eq!(super::frame_start::<Instant>(&[], |x| *x), None);
+        // the quick worker takes the first quick request of the newest frame that holds one
+        let timed = [(ms(0), true), (ms(100), false), (ms(101), true), (ms(102), true)];
+        assert_eq!(super::next_index(&timed, |x| x.0, |x| x.1), Some(2));
+        assert_eq!(super::next_index(&timed[..2], |x| x.0, |x| x.1), Some(0), "an older frame still serves");
+        assert_eq!(super::next_index(&timed[1..2], |x| x.0, |x| x.1), None, "nothing quick is waiting");
+    }
+
+    #[test]
+    fn a_corel_design_has_an_icon_of_its_own() {
+        assert!(super::has_unique_icon("cdr"));
+        assert!(!super::has_unique_icon("txt"));
+    }
+
+    #[test]
+    fn a_type_whose_icon_is_in_the_file_has_one_per_file() {
+        // issue 2692: a registered "%1" icon is the file's own
+        assert!(super::is_file_icon_value("%1"));
+        assert!(super::is_file_icon_value("\"%1\""));
+        assert!(super::is_file_icon_value("%1,0"));
+        assert!(super::is_file_icon_value("@%1"));
+        assert!(!super::is_file_icon_value(r"%SystemRoot%\system32\imageres.dll,-102"));
+        assert!(!super::is_file_icon_value(r"C:\x\app.exe,1"));
+        assert!(!super::is_file_icon_value(""));
+        // a text file has one icon for all
+        assert!(!super::registered_per_file_icon("txt"));
+        assert!(!super::registered_per_file_icon(""));
+        assert!(!super::registered_per_file_icon(r"a\b"));
     }
 
     #[test]
@@ -788,6 +916,18 @@ mod tests {
         assert_eq!(icon_step(105), 128);
         assert_eq!(icon_step(168), 256);
         assert_eq!(icon_step(300), 300, "bigger than any step: as asked");
+    }
+
+    /// Issue 2495: folder previews stood at small and large grid sizes and vanished at the medium ones. A folder is
+    /// asked at the preview size the shell draws so no tile size gets a flattened copy.
+    #[test]
+    fn a_folder_preview_is_asked_at_its_own_size() {
+        use super::thumbnail_ask_px;
+        for size in [64, 80, 128, 192, 272] {
+            assert_eq!(thumbnail_ask_px(size, true), size.max(256), "{size}");
+        }
+        assert_eq!(thumbnail_ask_px(512, true), 512);
+        assert_eq!(thumbnail_ask_px(128, false), 128);
     }
 
     /// What is kept of a picture: its box's pixels when the request names them, three times the asked size otherwise.
@@ -944,7 +1084,11 @@ mod tests {
         }
 
         fn ask(&self, key: u64, urgent: bool) {
-            let mut r = Request::new(key, std::env::temp_dir().join("rf-thumb-no-such-file.jpg"), 64, Kind::Thumbnail);
+            self.ask_named(key, urgent, "rf-thumb-no-such-file.jpg");
+        }
+
+        fn ask_named(&self, key: u64, urgent: bool, name: &str) {
+            let mut r = Request::new(key, std::env::temp_dir().join(name), 64, Kind::Thumbnail);
             r.urgent = urgent;
             self.pool.request(r);
         }
@@ -1007,6 +1151,26 @@ mod tests {
             workers.push(t.seen.recv_timeout(WAIT).unwrap());
         }
         assert!(workers.iter().all(|w| !w.urgent && w.priority < 0), "the workers run below normal priority");
+    }
+
+    /// Issue 2397: as many slow thumbnail handlers as there are workers held every worker, and the
+    /// pictures of the same folder waited behind them. With both workers stopped on such a file, a
+    /// picture is still answered by the worker that takes only quick requests.
+    #[test]
+    fn a_picture_does_not_wait_for_slow_thumbnail_handlers() {
+        let t = GatedPool::new(2);
+        t.ask_named(1, false, "rf-thumb-no-such-file.skp");
+        t.ask_named(2, false, "rf-thumb-no-such-file.3dm");
+        let mut stopped = [t.entered.recv_timeout(WAIT).unwrap(), t.entered.recv_timeout(WAIT).unwrap()];
+        stopped.sort_unstable();
+        assert_eq!(stopped, [1, 2], "both workers are stopped on a slow handler file");
+        t.ask_named(150, false, "rf-thumb-no-such-file.jpg");
+        let s = t.seen.recv_timeout(WAIT).expect("the picture is answered while the workers are busy");
+        assert_eq!((s.key, s.dropped, s.urgent), (150, false, false));
+        t.open();
+        for _ in 0..2 {
+            assert!(t.seen.recv_timeout(WAIT).unwrap().key < 100, "the slow files are answered after the gate opens");
+        }
     }
 
     #[test]

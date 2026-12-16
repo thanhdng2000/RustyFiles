@@ -201,6 +201,41 @@ impl Quick {
     }
 }
 
+/// A quick button's tooltip split into the row's name and its shortcut: "Cut  (Ctrl+X)" is ("Cut", "Ctrl+X"); a tip without one
+/// ("Share") is the name alone.
+fn split_tip(tip: &str) -> (String, Option<String>) {
+    match tip.split_once("  (") {
+        Some((name, key)) if key.ends_with(')') => (name.to_string(), Some(key.trim_end_matches(')').to_string())),
+        _ => (tip.to_string(), None),
+    }
+}
+
+/// The quick buttons as ordinary rows at the top of the menu, a separator under them (`MenuPrefs::quick_as_rows`): the row of icons
+/// is gone and nothing it offered is lost. Each row keeps its button's access key, which the menu's own rows never take.
+fn quick_into_rows(menu: Menu) -> Menu {
+    if menu.quick.is_empty() {
+        return menu;
+    }
+    let mut items: Vec<Item> = menu
+        .quick
+        .into_iter()
+        .map(|q| {
+            let (name, key) = split_tip(&q.tip);
+            let run = q.run.clone();
+            let row = Item::action(name, MenuIcon::Lucide(q.icon), move |w, cx| run(w, cx)).enabled(q.enabled).mnemonic(q.key);
+            match key {
+                Some(k) => row.hint(k),
+                None => row,
+            }
+        })
+        .collect();
+    if !menu.items.is_empty() {
+        items.push(Item::Separator);
+    }
+    items.extend(menu.items);
+    Menu { quick: Vec::new(), items }
+}
+
 #[derive(Default)]
 pub struct Menu {
     pub quick: Vec<Quick>,
@@ -213,13 +248,30 @@ pub enum Pending {
     Failed,
 }
 
+/// How long a lazy submenu may stand at "Loading…" before it is given up as failed (issues
+/// 2115, 2756): a shell handler that never answers must degrade the row, not spin for good.
+const PENDING_WAIT: Duration = Duration::from_secs(5);
+
+/// Whether a pending submenu opened at `since` has waited past [`PENDING_WAIT`] by `now`.
+fn pending_expired(since: Option<Instant>, now: Instant) -> bool {
+    since.is_some_and(|t| now.saturating_duration_since(t) > PENDING_WAIT)
+}
+
 /// The menu's width: narrower with compact menus, whose text is smaller. Like the rows it follows Settings › Appearance › "Text size".
 fn menu_w() -> f32 {
     sized(if crate::settings::compact_menus() { 280. } else { 300. })
 }
-/// The quick bar's height: lower with compact menus.
-fn quick_h() -> f32 {
-    sized(if crate::settings::compact_menus() { 37. } else { 45. })
+/// The quick bar's button row height: lower with compact menus.
+fn quick_row_h() -> f32 {
+    sized(if crate::settings::compact_menus() { 36. } else { 44. })
+}
+/// Space below the quick bar's divider, matching an ordinary `Item::Separator`'s bottom half (issue 2664).
+fn quick_sep_bottom(m: &Metrics) -> f32 {
+    ((m.sep_h - 1.) / 2.).max(0.)
+}
+/// The quick bar's full height: button row, 1 px divider, and the separator's bottom space.
+fn quick_h(m: &Metrics) -> f32 {
+    quick_row_h() + 1. + quick_sep_bottom(m)
 }
 /// A measure given at the usual text size, at the one chosen in Settings › Appearance › "Text size", in whole pixels.
 fn sized(v: f32) -> f32 {
@@ -248,6 +300,8 @@ pub struct MenuView {
     /// Keyboard highlight: (level, index).
     hl: Option<(usize, usize)>,
     pending: std::collections::HashMap<&'static str, Pending>,
+    /// When each pending submenu was first opened while still loading (for [`PENDING_WAIT`]).
+    pending_since: std::collections::HashMap<&'static str, Instant>,
     /// Rows held back until their lazy items arrive (`hold_back`): added at the end, after a line, only when something came.
     held: std::collections::HashMap<&'static str, Item>,
     hover_gen: u64,
@@ -373,6 +427,7 @@ fn show_ex(
     let (liquid, background) = material.resolve(auto_liquid, explorer_context, crate::settings::materials_available(), crate::settings::glass_available());
     let restore = window.focused(cx);
     let main = window.window_handle();
+    let menu = if cx.global::<crate::settings::Settings>().menu.quick_as_rows { quick_into_rows(menu) } else { menu };
     let view = cx.new(|cx| MenuView {
         quick: menu.quick,
         root: Rc::new(menu.items),
@@ -381,6 +436,7 @@ fn show_ex(
         open: Vec::new(),
         hl: None,
         pending: Default::default(),
+        pending_since: Default::default(),
         held: Default::default(),
         hover_gen: 0,
         focus: cx.focus_handle(),
@@ -469,6 +525,7 @@ pub fn current(window: &Window, cx: &App) -> Option<Entity<MenuView>> {
 }
 
 /// The screen rectangle of a window of ours (device px); `None` when it is gone.
+#[cfg(windows)]
 fn screen_rect(w: AnyWindowHandle, cx: &mut App) -> Option<rf_win::dock::layout::Rect> {
     let hwnd = w.update(cx, |_, window, _| crate::look::window::hwnd_of(window)).ok()?;
     let mut r = windows::Win32::Foundation::RECT::default();
@@ -477,7 +534,13 @@ fn screen_rect(w: AnyWindowHandle, cx: &mut App) -> Option<rf_win::dock::layout:
     Some(rf_win::dock::layout::Rect { left: r.left, top: r.top, right: r.right, bottom: r.bottom })
 }
 
+#[cfg(not(windows))]
+fn screen_rect(_w: AnyWindowHandle, _cx: &mut App) -> Option<rf_win::dock::layout::Rect> {
+    None
+}
+
 /// Whether the window in front belongs to this process.
+#[cfg(windows)]
 fn front_is_ours() -> bool {
     use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
     // SAFETY: plain reads.
@@ -493,6 +556,57 @@ fn front_is_ours() -> bool {
     }
 }
 
+/// Whether a screen-capture program's overlay is in front (Win+Shift+S, Print Screen: `dock::fullscreen::is_capture_overlay`). A
+/// pop-up of ours that loses the foreground to it stays, to be in the picture, as Windows' own menus and the dock's panels do
+/// (`dock::panel::watch_once`); it closed, and so could never be in a screenshot.
+pub(crate) fn capture_in_front() -> bool {
+    let fg = rf_win::dock::foreground_root();
+    fg != 0 && rf_win::dock::fullscreen::is_capture_overlay(fg)
+}
+
+/// `observe_window_activation` for a pop-up of ours that goes when its window stops being the active one: `lost` runs then. Under a
+/// screenshot's overlay ([`capture_in_front`]) it waits, and once the overlay is gone runs only if the window is still not the active
+/// one: the overlay mostly gives the foreground back to it, but when it does not (the capture program's own window comes up, or a
+/// click went elsewhere) the window is not told again that it is not active.
+pub(crate) fn observe_lost<T: 'static>(window: &mut Window, cx: &mut Context<T>, lost: impl Fn(&mut T, &mut Window, &mut Context<T>) + 'static) -> Subscription {
+    let lost = Rc::new(lost);
+    cx.observe_window_activation(window, move |this, window, cx| {
+        if window.is_window_active() {
+            return;
+        }
+        // (no window in front: the foreground is changing hands, perhaps to the overlay; the next look, one ORPHAN_LOOK later, decides,
+        // and a foreground that is still none then, UAC's secure desktop, is no capture)
+        if rf_win::dock::foreground_root() != 0 && !capture_in_front() {
+            lost(this, window, cx);
+            return;
+        }
+        let lost = lost.clone();
+        cx.spawn_in(window, async move |this, cx| {
+            loop {
+                cx.background_executor().timer(ORPHAN_LOOK).await;
+                if this.upgrade().is_none() {
+                    return;
+                }
+                if capture_in_front() {
+                    continue;
+                }
+                let _ = this.update_in(cx, |this, window, cx| {
+                    if !window.is_window_active() {
+                        lost(this, window, cx);
+                    }
+                });
+                return;
+            }
+        })
+        .detach();
+    })
+}
+
+#[cfg(not(windows))]
+fn front_is_ours() -> bool {
+    true
+}
+
 /// Watches an open pop-up menu from outside and puts it away when the usual way cannot (`geo::menu_orphaned`: a menu whose window
 /// never got the foreground is never told that it lost it). A look every [`ORPHAN_LOOK`] while this menu is the open one; nothing
 /// runs once it is closed.
@@ -505,6 +619,10 @@ fn watch_orphan(view: Entity<MenuView>, cx: &mut App) {
             cx.background_executor().timer(ORPHAN_LOOK).await;
             let go_on = cx.update(|cx| {
                 let Some(h) = host(cx).filter(|h| h.view == view && h.popup) else { return false };
+                if crate::snip::active(cx) {
+                    was_down = geo::any_button_down();
+                    return true;
+                }
                 let down = geo::any_button_down();
                 let pressed = down && !std::mem::replace(&mut was_down, down);
                 was_down = down;
@@ -515,7 +633,8 @@ fn watch_orphan(view: Entity<MenuView>, cx: &mut App) {
                         let rects: Vec<_> = wins.iter().filter_map(|w| screen_rect(*w, cx)).collect();
                         rects.len() == wins.len() && !rects.iter().any(|r| r.contains(c.0, c.1))
                     });
-                if geo::menu_orphaned(outside, front_is_ours(), opened.elapsed().as_millis() as u64) {
+                // (a screenshot is being taken: the overlay is in front and the user drags over it, see `capture_in_front`)
+                if geo::menu_orphaned(outside, front_is_ours(), opened.elapsed().as_millis() as u64) && !capture_in_front() {
                     log::info!("menu: put away by its watch (it was not the window in front)");
                     let _ = h.main.update(cx, |_, window, cx| close_inner(false, window, cx));
                     return false;
@@ -803,10 +922,7 @@ impl LevelView {
         let subs = vec![
             cx.observe(&menu, |_, _, cx| cx.notify()),
             // clicking anywhere outside the menu's windows closes it
-            cx.observe_window_activation(window, |this: &mut Self, window, cx| {
-                if window.is_window_active() {
-                    return;
-                }
+            observe_lost(window, cx, |this: &mut Self, _, cx| {
                 let menu = this.menu.clone();
                 cx.defer(move |cx| {
                     let Some(h) = host(cx).filter(|h| h.view == menu) else { return };
@@ -982,15 +1098,23 @@ pub(crate) fn without_stray_separators(items: Vec<Item>) -> Vec<Item> {
 }
 
 fn level_height(items: &[Item], quick: bool, m: &Metrics) -> f32 {
-    m.pad_y * 2. + if quick { quick_h() } else { 0. } + items.iter().map(|i| i.height(m)).sum::<f32>()
+    m.pad_y * 2. + if quick { quick_h(m) } else { 0. } + items.iter().map(|i| i.height(m)).sum::<f32>()
 }
 
-/// Where the first level of a menu of height `h` stands inside `ay..=bottom` when it is opened at `py`: below the pointer when it
-/// fits there, above it when it does not, and never off the area. A click within `EDGE` of the top edge used to fall in the "does
-/// not fit below" branch and land on the *bottom* edge, a screen away from the pointer (issue 1795).
+/// The height a level's own window is opened at: `level_height` counts the content only, but the opaque panel's `border_1`
+/// sits inside that window, so the window needs a pixel more at the top and at the bottom or the border eats into the
+/// padding (issue 1877: the last row's highlight 3 px from the bottom border against 5 px at the sides). The glass
+/// panels have no border and open at `level_height` itself.
+fn popup_height(items: &[Item], quick: bool, m: &Metrics, opaque: bool) -> f32 {
+    level_height(items, quick, m) + if opaque { 2. } else { 0. }
+}
+
+/// Where the first level of a menu of height `h` stands inside `ay..=bottom` when it is opened at `py`: under the pointer when it
+/// fits there and only as far up as the bottom edge makes it go when it does not. Putting its bottom on the pointer instead sent
+/// the whole menu a menu height away from the click near the bottom of the screen (issue 2539). A click within `EDGE` of the top
+/// edge still hangs from the top edge (issue 1795).
 fn menu_y(ay: f32, bottom: f32, py: f32, h: f32) -> f32 {
-    let y = if py + h > bottom - EDGE { py - h } else { py };
-    y.clamp(ay + EDGE, (bottom - EDGE - h).max(ay + EDGE))
+    py.clamp(ay + EDGE, (bottom - EDGE - h).max(ay + EDGE))
 }
 
 fn keep_open_before_inlined(open: &[usize], inlined_at: Option<usize>) -> bool {
@@ -1059,6 +1183,7 @@ impl MenuView {
     }
 
     pub fn set_pending(&mut self, key: &'static str, p: Pending, cx: &mut Context<Self>) {
+        self.pending_since.remove(key);
         let empty = matches!(&p, Pending::Ready(v) if v.is_empty());
         // a held-back row whose items came: it joins the menu at the end
         if !empty && matches!(p, Pending::Ready(_)) && let Some(item) = self.held.remove(key) {
@@ -1094,10 +1219,54 @@ impl MenuView {
                 (Some(Pending::Ready(v)), _) if !v.is_empty() => v.clone(),
                 (Some(Pending::Ready(_) | Pending::Failed), Some(f)) | (None, Some(f)) => f.clone(),
                 (Some(Pending::Ready(_)), None) => Rc::new(vec![placeholder(crate::t!("Başka seçenek yok"))]),
-                (None, None) => Rc::new(vec![placeholder(crate::t!("Yükleniyor…"))]),
+                (None, None) => {
+                    // A submenu opened while still loading gets a deadline (issues 2115, 2756):
+                    // past it, the row degrades to the failure text instead of spinning for good.
+                    if pending_expired(self.pending_since.get(key).copied(), Instant::now()) {
+                        Rc::new(vec![placeholder(crate::t!("Seçenekler yüklenemedi"))])
+                    } else {
+                        Rc::new(vec![placeholder(crate::t!("Yükleniyor…"))])
+                    }
+                }
                 (Some(Pending::Failed), None) => Rc::new(vec![placeholder(crate::t!("Seçenekler yüklenemedi"))]),
             }),
             _ => None,
+        }
+    }
+
+    /// Marks a pending submenu `key` as opened at `now` (its loading deadline starts), unless
+    /// it already has a mark or has arrived.
+    fn note_pending_opened(&mut self, key: &'static str) {
+        if !self.pending.contains_key(key) {
+            self.pending_since.entry(key).or_insert_with(Instant::now);
+        }
+    }
+
+    /// Schedules a repaint at the earliest pending deadline (issues 2115, 2756), so a submenu
+    /// that never arrives degrades to the failure row on time instead of only when something
+    /// else repaints.
+    fn wake_at_deadlines(&self, cx: &mut Context<Self>) {
+        let Some(next) = self.pending_since.values().min().copied() else { return };
+        let wait = (PENDING_WAIT.saturating_sub(next.elapsed())).max(Duration::from_millis(50));
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(wait).await;
+            let _ = this.update(cx, |_, cx| cx.notify());
+        })
+        .detach();
+    }
+
+    fn note_open_levels(&mut self) {
+        let levels = self.levels();
+        let mut lvl = 0usize;
+        let mut items = self.root.clone();
+        while let Some(&ix) = self.open.get(lvl) {
+            let Some(item) = items.get(ix).cloned() else { break };
+            if let Item::Sub { items: Sub::Pending { key, .. }, .. } = &item {
+                self.note_pending_opened(key);
+            }
+            let Some(next) = levels.get(lvl + 1).cloned() else { break };
+            items = next;
+            lvl += 1;
         }
     }
 
@@ -1129,6 +1298,8 @@ impl MenuView {
             Item::Sub { .. } => {
                 self.open.truncate(level);
                 self.open.push(ix);
+                self.note_open_levels();
+                self.wake_at_deadlines(cx);
                 self.hl = Some((level + 1, usize::MAX));
                 self.skip_to_selectable(1, cx);
                 cx.notify();
@@ -1160,6 +1331,8 @@ impl MenuView {
                 if is_sub {
                     m.open.push(ix);
                 }
+                m.note_open_levels();
+                m.wake_at_deadlines(cx);
                 cx.notify();
             });
         })
@@ -1274,8 +1447,9 @@ impl MenuView {
     }
 
     fn render_quick(&self, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
+        let m = liquid::metrics(self.liquid);
         let explorer_toolbar = self.explorer_context && self.quick.len() >= 4;
-        let mut row = h_flex().h(px(quick_h() - 1.)).px_1().items_center();
+        let mut row = h_flex().h(px(quick_row_h())).px_1().items_center();
         if explorer_toolbar {
             row = row.w_full();
         } else {
@@ -1315,7 +1489,11 @@ impl MenuView {
                 row = row.child(div().w(px(1.)).h(px(sized(30.))).bg(p.divider));
             }
         }
-        v_flex().child(row).child(div().h(px(1.)).mx(px(-liquid::metrics(self.liquid).pad_x)).bg(p.divider)).into_any_element()
+        v_flex()
+            .child(row)
+            .child(div().h(px(1.)).mx(px(-m.pad_x)).bg(p.divider))
+            .child(div().h(px(quick_sep_bottom(&m))))
+            .into_any_element()
     }
 
     fn capsule_row(&self, lv: usize, items: &[Item]) -> Capsule {
@@ -1698,6 +1876,12 @@ impl MenuView {
         menu_w().max(self.min_w)
     }
 
+    /// Whether the panels are drawn with the opaque `border_1` panel (the in-window fallback and the Solid popups), as
+    /// opposed to the borderless glass ones: their windows are `popup_height` tall, these are `level_height` tall.
+    fn bordered(&self) -> bool {
+        matches!(self.background, WindowBackgroundAppearance::Opaque)
+    }
+
     /// Rects of every visible level inside `area`, for a menu opened at `anchor` (same space:
     /// window-local for the in-window menu, screen for popups). Fixed width + known row heights
     /// mean positions are computed, not measured, so cascading submenus flip left / move up
@@ -1711,7 +1895,10 @@ impl MenuView {
         let mut out: Vec<Bounds<Pixels>> = Vec::new();
         for (lv, items) in levels.iter().enumerate() {
             let quick = lv == 0 && !self.quick.is_empty();
-            let h = level_height(items, quick, &m).min(max_h);
+            // a bordered panel's border sits outside its content (the in-window fallback) or inside its window (the
+            // popups): only the popups need the extra 2 px, and the in-window menus keep `level_height` (issue 1877)
+            let bordered = self.bordered() && self.popup.is_some() && std::env::var_os("RF_INWINDOW_MENU").is_none();
+            let h = popup_height(items, quick, &m, bordered).min(max_h);
             let (x, y) = match out.last() {
                 None => {
                     let (px_, py_) = (f32::from(anchor.x), f32::from(anchor.y));
@@ -1727,7 +1914,7 @@ impl MenuView {
                     let parent_quick = lv == 1 && !self.quick.is_empty();
                     // (a parent that scrolls: where the row is now; the offset is 0 or below)
                     let scrolled = f32::from(self.scroll_of(lv - 1).offset().y);
-                    let row_y = py0 + m.pad_y + if parent_quick { quick_h() } else { 0. } + parent[..ix].iter().map(|i| i.height(&m)).sum::<f32>() + scrolled;
+                    let row_y = py0 + m.pad_y + if parent_quick { quick_h(&m) } else { 0. } + parent[..ix].iter().map(|i| i.height(&m)).sum::<f32>() + scrolled;
                     let mut x = px0 + self.width() - 2.;
                     if x + self.width() > right - EDGE {
                         x = px0 - self.width() + 2.;
@@ -1762,8 +1949,12 @@ impl MenuView {
         let m = liquid::metrics(self.liquid);
         let quick = lv == 0 && !self.quick.is_empty();
         let full = level_height(items, quick, &m);
-        let scroll = max_h.is_some_and(|mh| full > mh + 0.5);
-        let list_max = max_h.unwrap_or(full) - 2. * m.pad_y - if quick { quick_h() } else { 0. };
+        // `max_h` is the window's height on the popup path, borders included (see `popup_height`): a level that exactly
+        // fills its area is not more than the content, so it must not scroll (issue 1877)
+        let bordered = self.bordered() && self.popup.is_some() && std::env::var_os("RF_INWINDOW_MENU").is_none();
+        let cap = max_h.map(|mh| mh - if bordered { 2. } else { 0. });
+        let scroll = cap.is_some_and(|mh| full > mh + 0.5);
+        let list_max = cap.unwrap_or(full) - 2. * m.pad_y - if quick { quick_h(&m) } else { 0. };
         let handle = self.scroll_of(lv);
         let mut list =
             v_flex().id(("menu-list", lv)).relative().when(scroll, |d| d.max_h(px(list_max)).overflow_y_scroll().track_scroll(&handle));
@@ -1915,7 +2106,7 @@ fn mnemonic_match(items: &[Item], current_hl: Option<usize>, ch: char) -> Mnemon
 
 #[cfg(test)]
 mod tests {
-    use super::{AfterClose, Capsule, Item, MenuIcon, MnemonicMatch, after_close, capsule_target, expand_sides, level_height, mnemonic_candidates, mnemonic_match, should_reactivate_menu_owner, without_stray_separators};
+    use super::{AfterClose, Capsule, Item, Menu, MenuIcon, Quick, quick_into_rows, split_tip, MnemonicMatch, after_close, capsule_target, expand_sides, level_height, mnemonic_candidates, mnemonic_match, popup_height, should_reactivate_menu_owner, without_stray_separators};
 
     /// Issue 1400: with the side buttons shown as rows, "Copy in quotation marks (Ctrl+Alt+C)" was the row's name; the shortcut
     /// belongs in the row's shortcut column, as the row above it has its own.
@@ -1959,12 +2150,33 @@ mod tests {
     }
 
     #[test]
+    fn a_quick_buttons_tip_splits_into_the_rows_name_and_its_shortcut() {
+        assert_eq!(split_tip("Cut  (Ctrl+X)"), ("Cut".to_string(), Some("Ctrl+X".to_string())));
+        assert_eq!(split_tip("Özellikler  (Alt+Enter)"), ("Özellikler".to_string(), Some("Alt+Enter".to_string())));
+        assert_eq!(split_tip("Share"), ("Share".to_string(), None));
+        // a name with brackets of its own is not cut
+        assert_eq!(split_tip("Copy (as path)"), ("Copy (as path)".to_string(), None));
+    }
+
+    #[test]
+    fn the_quick_buttons_become_rows_above_a_separator() {
+        let menu = Menu {
+            quick: vec![Quick::new(super::L::Copy, "Copy  (Ctrl+C)", true, |_, _| {}).key('c'), Quick::new(super::L::Share2, "Share", false, |_, _| {})],
+            items: rows(2, 0),
+        };
+        let out = quick_into_rows(menu);
+        assert!(out.quick.is_empty());
+        assert_eq!(out.items.len(), 2 + 1 + 2);
+        assert!(matches!(out.items[2], Item::Separator));
+    }
+
+    #[test]
     fn the_classic_menu_keeps_its_measures() {
         let m = metrics(false);
         // 4 px above and below, 32 px rows, 9 px separators: what the menu always was
         assert_eq!(level_height(&rows(5, 2), false, &m), 8.0 + 5.0 * 32.0 + 2.0 * 9.0);
-        // the quick row of icon buttons sits on top
-        assert_eq!(level_height(&rows(1, 0), true, &m), 8.0 + 45.0 + 32.0);
+        // the quick row of icon buttons sits on top (44 px row + 1 px divider + 4 px bottom separator gap)
+        assert_eq!(level_height(&rows(1, 0), true, &m), 8.0 + 49.0 + 32.0);
     }
 
     #[test]
@@ -2000,6 +2212,20 @@ mod tests {
         assert_eq!(level_height(&rows(5, 2), false, &m), 12.0 + 5.0 * 34.0 + 2.0 * 9.0);
         assert_eq!(Item::Separator.height(&m), 9.0);
         assert_eq!(rows(1, 0)[0].height(&m), 34.0);
+    }
+
+    /// Issue 1877: the opaque panel's `border_1` sits inside its popup window, so a window opened at `level_height`
+    /// had its bottom (and top) padding eaten by the border: the last row's highlight stood 3 px from the bottom
+    /// border against 5 px at the sides. The bordered popup needs the content height plus the two border pixels;
+    /// the borderless glass panels and (outside `popup_height`) the content itself keep `level_height`.
+    #[test]
+    fn a_bordered_popup_opens_two_pixels_taller_than_its_content() {
+        for liquid in [false, true] {
+            let m = metrics(liquid);
+            assert_eq!(popup_height(&rows(5, 2), false, &m, true), level_height(&rows(5, 2), false, &m) + 2.0);
+            assert_eq!(popup_height(&rows(5, 2), false, &m, false), level_height(&rows(5, 2), false, &m));
+            assert_eq!(popup_height(&rows(1, 0), true, &m, true), level_height(&rows(1, 0), true, &m) + 2.0);
+        }
     }
 
     #[test]
@@ -2082,17 +2308,37 @@ mod tests {
         assert_eq!(menu_y(ay, bottom, 100., h), 100., "past the margin the menu is under the pointer");
     }
 
-    /// The rest of the placement: under the pointer when it fits, above it when it does not, never off the area.
+    /// The rest of the placement: under the pointer when it fits and only as far up as it must go when it does not.
     #[test]
     fn a_menu_stays_inside_the_area_around_the_pointer() {
         use super::menu_y;
         let (ay, bottom) = (0., 1080.);
-        assert_eq!(menu_y(ay, bottom, 1000., 600.), 400., "near the bottom it opens upwards");
+        assert_eq!(menu_y(ay, bottom, 1000., 600.), 472., "near the bottom its foot rests on the bottom edge");
+        assert_eq!(menu_y(ay, bottom, 480., 600.), 472., "a little too low moves it up by that little only");
         assert_eq!(menu_y(ay, bottom, 500., 1064.), 8., "taller than the area: from the top edge, scrolling");
         assert_eq!(menu_y(ay, bottom, 20., 300.), 20., "room below: under the pointer");
         assert_eq!(menu_y(ay, bottom, -40., 600.), 8., "the pointer above the area: the top edge, not the bottom");
         assert_eq!(menu_y(ay, bottom, 1200., 300.), 772., "the pointer below the area: the bottom edge, above it");
         // a menu at a display that does not start at the screen's top (a monitor above the main one)
         assert_eq!(menu_y(-1200., -120., -1190., 600.), -1190., "the pointer's own display is the area");
+    }
+
+    #[test]
+    fn quick_bar_height_includes_separator_bottom_gap() {
+        let m = super::liquid::metrics(false);
+        assert_eq!(super::quick_sep_bottom(&m), (m.sep_h - 1.) / 2.);
+        assert_eq!(super::quick_h(&m), super::quick_row_h() + 1. + (m.sep_h - 1.) / 2.);
+    }
+
+    /// Issues 2115, 2756: a lazy submenu opened while loading degrades after the wait instead of
+    /// standing at "Loading…" for good.
+    #[test]
+    fn a_pending_submenu_expires_after_the_wait() {
+        use std::time::{Duration, Instant};
+        let t = Instant::now();
+        assert!(!super::pending_expired(None, t), "never opened: not expired");
+        assert!(!super::pending_expired(Some(t), t), "just opened");
+        assert!(!super::pending_expired(Some(t), t + Duration::from_secs(4)));
+        assert!(super::pending_expired(Some(t), t + super::PENDING_WAIT + Duration::from_millis(1)), "past the wait");
     }
 }
