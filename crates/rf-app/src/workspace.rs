@@ -10431,7 +10431,8 @@ impl Render for Workspace {
                 let side_by_side = cx.global::<crate::settings::Settings>().dual_pane_vertical;
                 // (a share the file holds that is no number, or out of range, is the middle)
                 let split = Some(cx.global::<crate::settings::Settings>().dual_pane_split).filter(|s| s.is_finite()).map_or(0.5, |s| s.clamp(SPLIT_MIN, SPLIT_MAX));
-                let show_paths = cx.global::<crate::settings::Settings>().dual_pane_paths;
+                // (fork, Commander mode: no path above the panes; the address bar and the accent line say which one is active)
+                let show_paths = cx.global::<crate::settings::Settings>().dual_pane_paths && !crate::commander::enabled();
                 let pane = |view: Entity<FolderView>, is_right: bool, active: bool, cx: &mut Context<Self>| {
                     // the pane's own folder above it (Discussion 732): the address bar shows only the active pane's
                     // Each folder of the path is a step to click, as in the address bar (issue 1619): a folder above the one shown is

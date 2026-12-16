@@ -30,6 +30,10 @@ Thanh thao tác F3–F8 và Alt+F4 nằm ở đáy cửa sổ, hỗ trợ bấm 
 
 Khi nhận liên kết mở thư mục từ bên ngoài, RustyFiles tìm thư mục đó trong các tab và cả hai khung của mọi cửa sổ. Nếu tìm thấy, ứng dụng đưa cửa sổ lên trước và focus đúng tab/khung. Khi không tìm thấy, ứng dụng dùng cài đặt mở thư mục bên ngoài như trước.
 
+### Thanh đường dẫn của từng panel
+
+Khi bật Commander mode, thanh đường dẫn nhỏ phía trên mỗi panel bị ẩn, dù mục "Each pane's path in dual pane" trong Settings đang bật. Panel đang chọn nhận ra qua vạch màu nhấn ở mép trên và thanh địa chỉ chính. Hook nằm ở `show_paths` trong `workspace.rs`.
+
 ### Icon và font của Windows Explorer
 
 Khi bật Commander mode, icon tệp, thư mục, ổ đĩa, Home và Thùng rác lấy từ shell Windows. Icon nút, thanh công cụ và menu lấy từ font Segoe Fluent Icons (Windows 10: Segoe MDL2 Assets). Chữ dùng font "icon title" của Windows (thường là Segoe UI 9 pt), riêng danh sách và sidebar dùng cả cỡ chữ đó. "Text size" trong Accessibility của Windows cũng được tính (menu, thanh công cụ và trang cài đặt tối đa 125 %, danh sách tối đa 17,5 px). Font chọn tay trong Settings vẫn được ưu tiên. Gói icon và theme folder bị bỏ qua. Icon không có glyph cùng nghĩa giữ hình cũ. GPUI giữ icon đã vẽ theo tên, nên sau khi bật hoặc tắt chế độ cần mở lại ứng dụng để mọi nút đổi hết.
