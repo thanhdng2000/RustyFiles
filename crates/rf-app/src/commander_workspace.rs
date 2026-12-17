@@ -1,17 +1,32 @@
 //! Commander mode's part of the window (fork custom, see `commander.rs`): Tab / Ctrl+Tab round the sidebar and both panes, the
-//! sidebar's own keyboard cursor, the F3–F8 bar, F3 / F4 / F6 on the pointed row, the question before F5 / F6 copy or move, and a
+//! sidebar's own keyboard cursor, the F3–F8 bar, F3 / F4 / F6 on the pointed row, F5 / F6 to the other pane, and a
 //! folder asked for from outside brought to the tab that shows it. A child module of `workspace.rs`, so it reaches the window's
 //! private parts; `workspace.rs` only calls in here, each call behind `crate::commander::enabled()`.
 
 use std::cell::RefCell;
+use std::time::{Duration, Instant};
 
 use super::*;
 use crate::commander::{FocusFolderTree, MoveOrRename, SIDEBAR_CTX, ViewFile};
+
+/// The last F5 / F6 and when its key last came, to tell a held key from a new press.
+#[derive(Default)]
+struct LastTransfer(Option<((bool, Vec<PathBuf>, PathBuf), Instant)>);
+
+impl LastTransfer {
+    /// The same request again within a second of the last one. (Windows waits up to a second before a held key repeats.)
+    fn is_repeat(&mut self, request: (bool, Vec<PathBuf>, PathBuf), now: Instant) -> bool {
+        let repeat = self.0.as_ref().is_some_and(|(last, at)| *last == request && now.duration_since(*at) <= Duration::from_secs(1));
+        self.0 = Some((request, now));
+        repeat
+    }
+}
 
 /// The window's Commander state: one field of `Workspace`, so a merge touches one line of its struct.
 pub(super) struct CommanderState {
     /// The copy question's keyboard (←/→ + Enter), see `transfer_view::QuestionKeyboard`.
     pub(super) transfer_keyboard: crate::transfer_view::QuestionKeyboard,
+    last_transfer: LastTransfer,
     sidebar_focus: FocusHandle,
     sidebar_key_active: bool,
     sidebar_cursor: Option<ElementId>,
@@ -23,6 +38,7 @@ impl CommanderState {
     pub(super) fn new(cx: &mut App) -> Self {
         Self {
             transfer_keyboard: crate::transfer_view::QuestionKeyboard::new(cx),
+            last_transfer: LastTransfer::default(),
             sidebar_focus: cx.focus_handle(),
             sidebar_key_active: false,
             sidebar_cursor: None,
@@ -216,21 +232,12 @@ impl Workspace {
         }
     }
 
-    /// F5 / F6 to the other pane: a question first, as in Total Commander.
-    pub(super) fn commander_confirm_transfer(&mut self, kind: rf_win::fileops::Transfer, paths: Vec<PathBuf>, dest: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
-        let title = match kind {
-            rf_win::fileops::Transfer::Copy => t!("Diğer panele kopyala"),
-            rf_win::fileops::Transfer::Move => t!("Diğer panele taşı"),
-        };
-        let message = format!("{} ({})\n\n{}: {}", title, paths.len(), t!("Hedef"), dest.display());
-        let answer = crate::prompt::ask(title, message, window, cx);
-        let handle = window.window_handle();
-        cx.spawn(async move |_, cx| {
-            if answer.await.unwrap_or(false) {
-                let _ = handle.update(cx, |_, _, cx| crate::status_center::transfer(cx, kind, paths, dest));
-            }
-        })
-        .detach();
+    /// F5 / F6 to the other pane: started at once, with no question (only a name that is already there is asked about). A held key
+    /// repeats itself; that is still one copy.
+    pub(super) fn commander_transfer(&mut self, kind: rf_win::fileops::Transfer, paths: Vec<PathBuf>, dest: PathBuf, cx: &mut Context<Self>) {
+        if !self.commander.last_transfer.is_repeat((kind == rf_win::fileops::Transfer::Move, paths.clone(), dest.clone()), Instant::now()) {
+            crate::status_center::transfer(cx, kind, paths, dest);
+        }
     }
 
     /// F4 with two panes: the pointed file, not the marks. `None`: upstream's choice (the selection).
@@ -352,5 +359,22 @@ impl Workspace {
                         ))
                     })
             }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    // (not `super::*`: gpui's `test` macro would take the place of `#[test]`)
+    use super::{Duration, Instant, LastTransfer, PathBuf};
+
+    #[test]
+    fn a_held_f5_is_one_copy() {
+        let ask = |to: &str| (false, vec![PathBuf::from(r"C:\a\x.txt")], PathBuf::from(to));
+        let (mut last, t) = (LastTransfer::default(), Instant::now());
+        assert!(!last.is_repeat(ask(r"C:\b"), t));
+        assert!(last.is_repeat(ask(r"C:\b"), t + Duration::from_millis(900)));
+        assert!(last.is_repeat(ask(r"C:\b"), t + Duration::from_millis(1800)), "still held: counted from its last repeat");
+        assert!(!last.is_repeat(ask(r"C:\c"), t + Duration::from_millis(1850)), "another folder is another copy");
+        assert!(!last.is_repeat(ask(r"C:\c"), t + Duration::from_millis(4000)), "pressed again later");
     }
 }

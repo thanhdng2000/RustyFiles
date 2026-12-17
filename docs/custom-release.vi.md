@@ -19,7 +19,7 @@ Mọi hành vi dưới đây chỉ có khi bật **Settings → Files → Detail
 | Space / Esc | Space đánh dấu hoặc bỏ dấu dòng hiện tại. Esc bỏ dấu trong khung đang thao tác. |
 | `[..]` | Dòng điều hướng ở đầu mỗi khung thư mục, kể cả thư mục rỗng. Từ dòng đầu nhấn ↑, rồi Enter để lên thư mục cha. Có thể nhấp đúp. ↓ đi vào danh sách. Space không đánh dấu dòng này. Ở gốc ổ đĩa, lệnh Up của ứng dụng trở về Home. |
 | F3 / F4 | F3 dùng ứng dụng Windows đã chọn qua Open with → Always cho đuôi tệp. Khi chưa đặt ứng dụng, F3 dùng Quick Look. F4 mở bằng trình soạn thảo. Trong hai khung, dùng dòng được trỏ tới. |
-| F5 / F6 | Sao chép hoặc di chuyển lựa chọn sang thư mục ở khung còn lại. F6 trong chế độ một khung đổi tên. |
+| F5 / F6 | Sao chép hoặc di chuyển lựa chọn sang thư mục ở khung còn lại, chạy ngay không hỏi xác nhận (chỉ hỏi khi trùng tên). Giữ phím chỉ tính một lần. F6 trong chế độ một khung đổi tên. |
 | F7 / F8 / Alt+F4 | Tạo thư mục, xóa theo cài đặt xác nhận, đóng cửa sổ. |
 | Tab / Shift+Tab | Xoay vòng thanh bên → khung trái → khung phải hoặc ngược lại. Khi thanh bên ẩn, chuyển giữa hai khung. |
 | Ctrl+Tab | Đưa focus từ một trong hai khung sang cây/menu bên trái khi thanh bên đang hiển thị và giữ nguyên khung đích để duyệt thư mục. |
@@ -46,7 +46,7 @@ Logic Commander nằm trong các tệp riêng. Tệp upstream chỉ giữ các l
 | Tệp riêng (không xung đột khi merge) | Nội dung |
 | --- | --- |
 | `crates/rf-app/src/commander.rs` | Cờ bật/tắt, các action `FocusFolderTree`/`ViewFile`/`MoveOrRename`, toàn bộ phím của chế độ (context `FolderView && commander` và `Sidebar`), nhãn phím, phím ←/→ của hộp hỏi trùng tên, test. |
-| `crates/rf-app/src/commander_workspace.rs` | Module con của `workspace.rs`: Tab/Shift+Tab/Ctrl+Tab, con trỏ thanh bên, thanh F3–F8, F3/F4/F6, câu hỏi trước F5/F6, tìm thư mục đã mở khi nhận liên kết ngoài. |
+| `crates/rf-app/src/commander_workspace.rs` | Module con của `workspace.rs`: Tab/Shift+Tab/Ctrl+Tab, con trỏ thanh bên, thanh F3–F8, F3/F4/F6, F5/F6 sang khung kia, tìm thư mục đã mở khi nhận liên kết ngoài. |
 | `crates/rf-app/src/folder_view/commander.rs` | Module con của `folder_view.rs`: con trỏ tách khỏi đánh dấu, dòng `[..]`, `move_vertical`. |
 | `crates/rf-app/src/commander_icons.rs` | Nguồn icon `Assets` (bảng tên icon → glyph), icon shell cho tab/sidebar, font và cỡ chữ Explorer, test. |
 | `crates/rf-win/src/icon_font.rs` | Đọc hình glyph từ font icon của Windows thành SVG, đọc font Explorer. |

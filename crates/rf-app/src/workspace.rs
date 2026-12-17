@@ -2560,7 +2560,7 @@ impl Workspace {
                     };
                     if let Some(dest) = dest {
                         if crate::commander::enabled() {
-                            this.commander_confirm_transfer(*kind, paths.clone(), dest, window, cx);
+                            this.commander_transfer(*kind, paths.clone(), dest, cx);
                         } else {
                             crate::status_center::transfer(cx, *kind, paths.clone(), dest);
                         }
