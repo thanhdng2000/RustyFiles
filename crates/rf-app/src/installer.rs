@@ -85,7 +85,9 @@ fn after_install_or_update() {
     }
     let _ = crate::dialog_registration(crate::DialogReg::Follow);
     // the icon the user chose for rustyfiles' shortcuts (the update wrote them with the default)
-    if let Some(icon) = crate::settings::Settings::load().app_icon {
+    // (fork: Commander mode has a default of its own, `commander::app_icon`)
+    let s = crate::settings::Settings::load();
+    if let Some(icon) = crate::commander::app_icon(s.app_icon.as_deref(), s.commander_mode) {
         rf_win::shell::ensure_com();
         rf_win::app_icon::apply(Some(&icon));
     }

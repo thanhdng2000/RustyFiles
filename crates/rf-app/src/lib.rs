@@ -1509,7 +1509,9 @@ pub fn main() {
         start_mark("settings loaded");
         // (an update may have written the shortcuts again: the chosen icon goes back on them)
         if !dock {
-            app_icon::reapply(cx.global::<settings::Settings>().app_icon.clone());
+            // fork: Commander mode has a default of its own (`commander::app_icon`)
+            let s = cx.global::<settings::Settings>();
+            app_icon::reapply(commander::app_icon(s.app_icon.as_deref(), s.commander_mode));
         }
         rf_core::sort::set_turkish_collation(rf_win::encoding::user_locale_is_turkish());
         // (names the way Explorer orders them: pinyin on a Chinese Windows, accents beside their

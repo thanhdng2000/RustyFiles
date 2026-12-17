@@ -24,7 +24,8 @@ pub fn pick(window: &mut Window, cx: &mut App) {
 pub fn set(icon: Option<String>, cx: &mut App) {
     let wanted = icon.clone();
     crate::settings::update(cx, move |s| s.app_icon = wanted);
-    write(icon);
+    // fork: "Default" is Explorer's icon in Commander mode (`commander::app_icon`)
+    write(crate::commander::app_icon(icon.as_deref(), crate::commander::enabled()));
 }
 
 /// At start: the chosen icon goes back on shortcuts that an update wrote again (nothing when none is chosen).
@@ -34,7 +35,7 @@ pub fn reapply(icon: Option<String>) {
     }
 }
 
-fn write(icon: Option<String>) {
+pub(crate) fn write(icon: Option<String>) {
     std::thread::spawn(move || {
         rf_win::shell::ensure_com();
         let n = rf_win::app_icon::apply(icon.as_deref());

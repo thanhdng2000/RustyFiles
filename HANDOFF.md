@@ -2,6 +2,13 @@
 
 Quy tắc: sau mỗi thay đổi, tự cập nhật file này và CLAUDE.md. Mục mới nhất ở trên. Hành vi Commander mode và vị trí mã: `docs/custom-release.vi.md`.
 
+## Cập nhật ngày 2026-12-17 (icon mặc định là icon File Explorer)
+
+- Commander mode bật và chưa chọn icon riêng: cửa sổ, taskbar và shortcut dùng icon của `%SystemRoot%\explorer.exe`, đọc lúc chạy, không chép icon của Microsoft vào repo. Icon chọn trong Cài đặt vẫn được ưu tiên. Tắt Commander mode: icon gốc.
+- Mã: `commander::app_icon`; hook ở `app_icon.rs` `set`, `settings.rs` (`apply_side_effects`, `update`), `lib.rs`, `installer.rs`. Icon nhúng trong `rustyfiles.exe` và cửa sổ DirectLook không đổi.
+- Đã kiểm tra (bản `--profile fast`, cấu hình và `APPDATA` riêng): icon cửa sổ trùng từng điểm ảnh với icon `explorer.exe`, shortcut thử được đổi theo; tắt Commander mode thì cửa sổ dùng icon gốc. Test `commander::`, `last_window::`, `background::`, `settings::`, `settings_transfer::` đều qua. Chưa thử đổi Commander mode khi đang chạy.
+- Chạy thử phải đổi cả `APPDATA`: lúc khởi động app ghi icon vào shortcut thật trong Start menu.
+
 ## Cập nhật ngày 2026-12-17 (DirectLook thoát cùng rustyfiles trong Commander mode)
 
 - Commander mode bật: rustyfiles thoát (đóng cửa sổ cuối cùng hoặc "Thoát") thì DirectLook thoát theo, kể cả khi bật phím Space toàn hệ thống; DirectLook cũng không hiện icon ở khay. Tắt Commander mode: như upstream. Không đụng tới Dock.

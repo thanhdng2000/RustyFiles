@@ -78,6 +78,19 @@ pub fn look_icon(own_setting: bool, commander_mode: bool) -> bool {
     own_setting && !commander_mode
 }
 
+/// The app icon in use: the one chosen in Settings, else in Commander mode File Explorer's (the owner's rule, 2026-12-17), else the
+/// program's own (`None`). Read from the user's own explorer.exe when it is needed: Microsoft's picture is not shipped with the app.
+pub fn app_icon(chosen: Option<&str>, commander_mode: bool) -> Option<String> {
+    match chosen.map(str::trim).filter(|c| !c.is_empty()) {
+        Some(c) => Some(c.to_string()),
+        None if commander_mode => {
+            let windows = std::env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into());
+            Some(std::path::Path::new(&windows).join("explorer.exe").to_string_lossy().into_owned())
+        }
+        None => None,
+    }
+}
+
 /// A shortcut shown in a label: upstream's, or the one the mode binds instead.
 pub fn key_label(upstream: &'static str, commander: &'static str) -> &'static str {
     if enabled() { commander } else { upstream }
@@ -207,6 +220,15 @@ mod tests {
     fn directlook_shows_no_icon_in_the_mode() {
         assert!(!look_icon(true, true) && !look_icon(false, true));
         assert!(look_icon(true, false) && !look_icon(false, false));
+    }
+
+    #[test]
+    fn the_app_icon_is_explorers_in_the_mode_unless_one_is_chosen() {
+        assert!(app_icon(None, true).unwrap().to_lowercase().ends_with(r"\explorer.exe"));
+        assert!(std::path::Path::new(&app_icon(None, true).unwrap()).is_file());
+        assert_eq!(app_icon(Some(r"C:\mine.ico"), true).as_deref(), Some(r"C:\mine.ico"));
+        assert_eq!(app_icon(Some(r"C:\mine.ico"), false).as_deref(), Some(r"C:\mine.ico"));
+        assert_eq!(app_icon(None, false), None);
     }
 
     #[test]

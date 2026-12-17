@@ -3158,7 +3158,8 @@ impl Settings {
         // (a text that is no colour is no colour: Windows' accent)
         rf_win::accent::set_override(rf_win::accent::parse_hex(&self.accent_color));
         // (before the tray icon is added at the start, so it is added with the chosen app icon and not swapped a moment later: issue 1721)
-        rf_win::tray::set_icon_file(self.app_icon.as_deref());
+        // (fork: Commander mode has a default of its own, `commander::app_icon`)
+        rf_win::tray::set_icon_file(crate::commander::app_icon(self.app_icon.as_deref(), self.commander_mode).as_deref());
         // fork: no tray icon in Commander mode (`commander::stays_in_background`; `commander::sync` ran above)
         crate::background::sync_tray(crate::commander::stays_in_background(self.run_in_background), self.hide_tray_icon);
         crate::background::sync_explorer_catch(self.catch_explorer_windows);
@@ -3387,6 +3388,8 @@ pub fn update(cx: &mut App, f: impl FnOnce(&mut Settings)) {
     // fork: Commander mode has keys bound only while it is on
     if s.commander_mode != old.commander_mode {
         crate::actions::rebind(cx);
+        // ... and a default app icon of its own
+        crate::app_icon::write(crate::commander::app_icon(s.app_icon.as_deref(), s.commander_mode));
     }
     apply_component_theme(cx);
     let icon_pack_changed = s.icon_theme != old.icon_theme || s.icon_theme_pack != old.icon_theme_pack || s.commander_mode != old.commander_mode;
