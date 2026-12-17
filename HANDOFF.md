@@ -2,6 +2,14 @@
 
 Quy tắc: sau mỗi thay đổi, tự cập nhật file này và CLAUDE.md. Mục mới nhất ở trên. Hành vi Commander mode và vị trí mã: `docs/custom-release.vi.md`.
 
+## Cài đặt ngày 2026-12-17 lúc 16:33 (bản đang cài: `a15eced5`, 1.3.0-beta.2)
+
+- Quy tắc mới của người dùng: "tự động thay exe khi build xong". Sau mỗi lần build release thành công thì tự cài đè, không hỏi lại: không có `jobs\*.jrn`, đóng app, chạy `target/release/Update-RustyFiles.vbs`, so SHA-256, mở lại app.
+- Gồm ba thay đổi bên dưới (không chạy ngầm, DirectLook thoát cùng app, icon File Explorer). SHA-256 của `rustyfiles.exe`, `directlook.exe`, `rustyfiles_dialog.dll`, `rustyfiles-shellguard.exe` khớp bản build. `rustyfiles-elevated.exe` không nằm trong script nên vẫn là bản cũ.
+- Sao lưu: `%LOCALAPPDATA%\rustyfiles\backup-custom-20261217-163327` (có cả `sq.version`). Quay lại bản cũ: đóng app, chép các tệp đó về `current`.
+- Đã kiểm tra trên bản đã cài: không có icon khay nào, icon cửa sổ và shortcut Start menu là icon Explorer, đóng cửa sổ thì DirectLook và rustyfiles đều thoát trong 1 giây. Sau đó đã mở lại app.
+- Các thư mục `backup-custom-*` ghi ở mục cũ không còn thấy trong `%LOCALAPPDATA%\rustyfiles` lúc cài. Nên chạy script từ PowerShell thường: thư mục tạo từ ứng dụng Claude trong `%LOCALAPPDATA%` có thể chỉ ứng dụng đó thấy.
+
 ## Cập nhật ngày 2026-12-17 (icon mặc định là icon File Explorer)
 
 - Commander mode bật và chưa chọn icon riêng: cửa sổ, taskbar và shortcut dùng icon của `%SystemRoot%\explorer.exe`, đọc lúc chạy, không chép icon của Microsoft vào repo. Icon chọn trong Cài đặt vẫn được ưu tiên. Tắt Commander mode: icon gốc.
