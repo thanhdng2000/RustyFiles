@@ -11,6 +11,7 @@ rustyfiles: a Windows file manager (plus dock, shell host, Open/Save dialog, med
 **After every change, update this file and `HANDOFF.md` without being asked** (the owner's standing rule, 2026-12-17). `HANDOFF.md` is in Vietnamese, newest entry first: what changed, how it was checked, what was not tried, which build is installed. This file only takes what stays true: rules, commands, behavior. Both belong to the fork branch; keep them out of pull requests to upstream.
 
 Commander mode decisions of the owner, not to be undone in a merge:
+- Keep the owner's Commander changes as the priority whenever merging upstream.
 - F5 / F6 to the other pane start at once, with no Yes / No box; a held key counts as one copy. The question for a name that is already there (Replace / Skip / Keep both / Choose) **stays**.
 - Ctrl+N opens a new tab, as Ctrl+T does, and never a window ("New window" stays in the menus).
 - The small path bar above each pane is hidden.

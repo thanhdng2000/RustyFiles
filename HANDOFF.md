@@ -2,6 +2,12 @@
 
 Quy tắc: sau mỗi thay đổi, tự cập nhật file này và CLAUDE.md. Mục mới nhất ở trên. Hành vi Commander mode và vị trí mã: `docs/custom-release.vi.md`.
 
+## Hợp nhất ngày 2026-12-17 tại thư mục mới
+
+- Checkout mới: `F:\GMPIT INS\Tools\RustyFiles`, nhánh `custom/commander-keyboard`; merge upstream `6e9b6b89` vào bản custom `9af9de1f`. Luôn ưu tiên giữ các tùy chỉnh Commander của người dùng.
+- Giữ cả lựa chọn renderer mới và icon Commander trong DirectLook; giữ icon Commander và tùy chọn icon sidebar mới ở Home. Các nhánh cũ được lưu dưới `refs/remotes/legacy/`, kể cả `feature/dock-win11`.
+- Build release và xác minh giao diện: đang thực hiện. Chưa cài đè bản đang dùng.
+
 ## Tình trạng hiện tại
 
 - Nhánh `custom/commander-keyboard`, dựa trên upstream `a64eda72` (1.3.0-beta.1 và các commit sau tag). Chưa push: các commit từ lần merge 2026-12-16 đến nay chỉ có trên máy này.

@@ -2,7 +2,7 @@
 
 ## Checkout và lịch sử
 
-- Mã nguồn desktop nằm tại `F:\GMPIT INS\RustyFiles_Desktop_SRC`.
+- Mã nguồn desktop nằm tại `F:\GMPIT INS\Tools\RustyFiles`.
 - Upstream là [gelenmedya/rustyfiles](https://github.com/gelenmedya/rustyfiles). Fork là [thanhdng2000/rustyfiles](https://github.com/thanhdng2000/rustyfiles), nhánh `custom/commander-keyboard`.
 - Commit `36f79791` thêm quy trình bàn phím Commander. Commit `957f4ef5` thêm dòng thư mục cha. Commit hợp nhất `656a1a6d` tích hợp upstream `7167dbb4` (workspace 1.0.8).
 - Dùng checkout trên cho mọi chỉnh sửa và build. Người dùng cấm ghi vào `F:\GMPIT Workspace\vtpms2010\VTPMsLIMS_DHNP` và mọi thư mục con.
