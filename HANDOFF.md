@@ -2,6 +2,14 @@
 
 Quy tắc: sau mỗi thay đổi, tự cập nhật file này và CLAUDE.md. Mục mới nhất ở trên. Hành vi Commander mode và vị trí mã: `docs/custom-release.vi.md`.
 
+## Phát hành lên GitHub ngày 2026-12-17 (chuẩn bị)
+
+- Bản custom tự cập nhật từ Releases của fork: `installer.rs` `REPO` và `settings_view.rs` `RELEASES_URL` trỏ tới `thanhdng2000/RustyFiles` (chú thích `fork`). Theme và add-on vẫn lấy từ upstream. Khi merge upstream, giữ hai dòng này.
+- Phát hành: push nhánh `custom/commander-keyboard` và một tag `v*` lên `origin`; `.github/workflows/release.yml` build x64 + ARM64, đóng gói Velopack (Setup.exe, Portable.zip) và tạo Release. Tag có dấu gạch là pre-release. Fork đã có sẵn các tag của upstream nên tag custom dùng dạng `v1.3.0-commander.N`.
+- Không ký số (không có secret SignPath), nên Windows SmartScreen sẽ cảnh báo khi chạy Setup.exe. Bước winget bỏ qua với pre-release; VirusTotal cần secret `VT_API_KEY`.
+- Bản đã cài trước đó (cài đè thủ công) không do Velopack của fork cài nên không tự nhận bản này.
+- Chưa build lại sau thay đổi này (máy Claude không có cargo cho Windows); CI sẽ biên dịch khi push tag.
+
 ## Cài đặt ngày 2026-12-17 lúc 16:33 (bản đang cài: `a15eced5`, 1.3.0-beta.2)
 
 - Quy tắc mới của người dùng: "tự động thay exe khi build xong". Sau mỗi lần build release thành công thì tự cài đè, không hỏi lại: không có `jobs\*.jrn`, đóng app, chạy `target/release/Update-RustyFiles.vbs`, so SHA-256, mở lại app.

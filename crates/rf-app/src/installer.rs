@@ -10,7 +10,8 @@ use std::time::Duration;
 use velopack::sources::GithubSource;
 use velopack::{UpdateCheck, UpdateInfo, UpdateManager, VelopackApp};
 
-pub const REPO: &str = "https://github.com/gelenmedya/rustyfiles";
+// fork: the Commander build installs and updates from its own releases, so an upstream release never replaces it.
+pub const REPO: &str = "https://github.com/thanhdng2000/RustyFiles";
 /// AppUserModelID of the installed app (Velopack names shortcuts "velopack.<pack id>").
 pub const APP_ID: &str = "velopack.rustyfiles";
 
