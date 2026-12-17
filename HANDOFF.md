@@ -1,0 +1,63 @@
+# Bàn giao RustyFiles Desktop (bản custom Commander)
+
+Quy tắc: sau mỗi thay đổi, tự cập nhật file này và CLAUDE.md. Mục mới nhất ở trên. Hành vi Commander mode và vị trí mã: `docs/custom-release.vi.md`.
+
+## Tình trạng hiện tại
+
+- Nhánh `custom/commander-keyboard`, dựa trên upstream `a64eda72` (1.3.0-beta.1 và các commit sau tag). Chưa push: các commit từ lần merge 2026-12-16 đến nay chỉ có trên máy này.
+- Bản đang cài: `d080137`, phiên bản 1.3.0-beta.1, cài lúc 10:20 ngày 2026-12-17. Bản trước (`9157171`): `%LOCALAPPDATA%\rustyfiles\backup-custom-20261217-101952`.
+- PR lên upstream: gelenmedya/rustyfiles#1317, nhánh `pr/commander-mode`. Nhánh đó chưa có các thay đổi từ 2026-12-16.
+
+## Việc còn dở
+
+- `settings_reset::tests::every_field_is_on_a_page_or_kept_or_named` trượt vì `commander_mode` chưa có trong danh sách trường của `settings_reset.rs`. Chưa sửa.
+- Hai test khác cũng trượt từ trước: `icon_theme::tests::special_folders_get_their_own_icon_names_without_leaking_to_subfolders` (rf-app) và `datefmt::tests::a_chosen_pattern_keeps_the_month_name` (rf-win). Chưa tìm nguyên nhân.
+- Bản debug tràn stack khi mở thư mục (bật hay tắt Commander mode đều bị). Dùng `--profile fast` hoặc `--release`.
+
+## Cập nhật ngày 2026-12-17 (F5/F6 chạy ngay), commit `d08013775`
+
+- Bỏ hai hộp Yes/No "Copy to other pane" và "Move to other pane". Câu hỏi khi trùng tên (Replace / Skip / Keep both / Choose) giữ nguyên.
+- Hộp cũ còn chặn việc giữ phím F5 tạo nhiều bản copy. Nay cùng một yêu cầu lặp lại trong vòng 1 giây chỉ tính một lần (`LastTransfer` trong `commander_workspace.rs`).
+- Kiểm thử: 1 test mới (`a_held_f5_is_one_copy`) đạt; cả bộ rf-app trượt 2 test cũ, xem trên. Chạy bản release với file mẫu bằng phím giả lập: F5 copy ngay, F6 chuyển ngay, F5 lên tên đã có thì hiện thanh hỏi và chưa ghi đè. Chưa thử giữ phím F5 và chưa thử bằng bàn phím thật.
+
+## Cập nhật ngày 2026-12-17 (Ctrl+N mở tab mới), commit `915717155`
+
+- Ctrl+N giống Ctrl+T, theo cài đặt tab mới. "New window" trong menu vẫn mở cửa sổ. Bật/tắt chế độ thì nạp lại phím ngay (`actions::rebind`).
+- Kiểm thử: gửi phím giả lập vào cửa sổ thử. Bật chế độ: 2 lần Ctrl+N ra 2 tab, không có cửa sổ mới. Tắt: ra cửa sổ mới. Lần gửi phím đầu tiên không có phản hồi, chưa rõ lý do. Chưa thử bằng bàn phím thật.
+
+## Cập nhật ngày 2026-12-17 (ẩn thanh đường dẫn của panel), commit `0c4424299`
+
+- Commander mode ẩn thanh đường dẫn nhỏ trên mỗi panel, kể cả khi "Each pane's path in dual pane" đang bật. Hook: `show_paths` trong `workspace.rs`.
+
+## Cập nhật ngày 2026-12-16 (icon và font Windows Explorer), commit `84c968aee`
+
+- Icon tệp, thư mục, ổ đĩa lấy từ shell; icon nút lấy từ Segoe Fluent Icons; font và cỡ chữ theo Windows. Mã: `commander_icons.rs`, `rf-win/src/icon_font.rs`.
+- Sau khi bật hoặc tắt chế độ cần mở lại app để mọi icon nút đổi hết.
+
+## Cập nhật ngày 2026-12-16 (merge upstream), commit `d6606c209`
+
+- Merge upstream `a64eda72` vào `cd83f7a5`. Xung đột ở 2 tệp, đều giữ cả hai phía:
+  - `folder_view.rs`: khai báo module `commander` và `file_age`; trường `focused` (fork) cạnh `a11y` (upstream) trong `GridCellCtx`. Phím Esc khi Quick Look mở: giữ điều kiện đánh dấu của fork, phát sự kiện mới `CloseDirectLook` của upstream.
+  - `workspace.rs`: `route_ipc_shown` nhận cách xử lý lời gọi rỗng của upstream rồi mới tới `focus_open_folder` của fork; `show_sidebar` tính thêm `vtab_w` rồi mới gọi `commander_sidebar_shown`; thanh F3–F8 đặt lại vào bố cục mới.
+- Trạng thái trước khi merge: nhánh `backup/before-upstream-2026-12-16`.
+
+## Lấy bản mới từ upstream
+
+1. `git fetch upstream main`, rồi `git rev-list --left-right --count HEAD...upstream/main`. Ngày 2026-12-17 máy này đọc được GitHub (`git ls-remote`), upstream đã đi tiếp tới `20efcfdf`. Nếu lúc khác không vào được GitHub, có thể chép commit sang bằng `git bundle`.
+2. Tạo nhánh `backup/...` trước khi merge. Khi xung đột, giữ tùy chỉnh Commander cùng với hành vi mới của upstream.
+
+## Build và cài
+
+1. Commit trước, để About không hiện dấu `+`. Rồi build đủ 5 tệp:
+   `cargo build --release --locked -p rf-app -p rf-dialog -p rf-shellguard -p rf-elevate -p rf-launcher` (khoảng 20 phút).
+2. Kiểm tra không có việc copy/move đang chạy: `%APPDATA%\rustyfiles\jobs` không có tệp `.jrn`. Nếu có thì không đóng app. Ngày 2026-12-16 app bị ép tắt mà không kiểm tra, làm đứt một lượt copy.
+3. Sao lưu `%LOCALAPPDATA%\rustyfiles\current` sang `backup-custom-<ngày-giờ>` cạnh đó và so hash.
+4. Đóng app (thường không tự thoát, phải ép tắt), chờ hết khóa tệp, rồi chép từ `target\release`: `rustyfiles.exe`, `directlook.exe`, `rustyfiles-shellguard.exe`, `rustyfiles-elevated.exe`, `rustyfiles_dialog.dll`. So hash rồi mở lại.
+5. `<version>` trong `current\sq.version` phải khớp `version` trong `Cargo.toml` (nay là `1.3.0-beta.1`). Giữ "Download updates automatically" ở Off: bộ cập nhật so số này, và bản beta tự nhận cả bản beta khác, nên bản custom có thể bị ghi đè.
+6. Xem About có đúng commit. Muốn quay lại: đóng app, chép các tệp trong thư mục sao lưu về `current`.
+
+## Lưu ý
+
+- Thử nghiệm bằng bản riêng: `RUSTYFILES_CONFIG_DIR` trỏ vào thư mục trống và `RUSTYFILES_MULTI_INSTANCE=1`. Không dùng cài đặt thật.
+- Không chạy `cargo fmt`. Không đưa HANDOFF.md và CLAUDE.md vào PR lên upstream.
+- Cấm ghi vào `F:\GMPIT Workspace\vtpms2010\VTPMsLIMS_DHNP` và mọi thư mục con.

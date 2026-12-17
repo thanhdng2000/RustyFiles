@@ -6,7 +6,15 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-rustyfiles: a Windows file manager (plus dock, shell host, Open/Save dialog, media preview) written in Rust on GPUI. Upstream is `gelenmedya/rustyfiles`; this checkout is the fork branch `custom/commander-keyboard` (Commander-style two-pane keyboard workflow). **Read `docs/custom-release.vi.md` before merging upstream or touching keyboard/focus code**: it lists the custom behaviors that must survive (cursor independent of marks, `[..]` parent row, F3–F8 bar, Tab/Ctrl+Tab focus cycling, conflict dialog keys; the Win11 dock style is parked on branch `feature/dock-win11`) and the files that hold them (`actions.rs`, `workspace.rs`, `folder_view.rs`, `sidebar_tree.rs`, `transfer_view.rs`, `conflict_dialog.rs`, `command_palette.rs`). On conflicts, keep the Commander customizations. All of them sit behind the `commander_mode` setting (Settings → Files → Details view, off by default; off = upstream behavior): the logic lives in `commander.rs`, `commander_workspace.rs`, `folder_view/commander.rs` and `commander_transfer.rs`, and upstream files only hold short `fork`-commented hooks that check `crate::commander::enabled()`. Keep new custom code in those files.
+rustyfiles: a Windows file manager (plus dock, shell host, Open/Save dialog, media preview) written in Rust on GPUI. Upstream is `gelenmedya/rustyfiles`; this checkout is the fork branch `custom/commander-keyboard` (Commander-style two-pane keyboard workflow). **Read `docs/custom-release.vi.md` before merging upstream or touching keyboard/focus code**: it lists the custom behaviors that must survive (cursor independent of marks, `[..]` parent row, F3–F8 bar, Tab/Ctrl+Tab focus cycling, conflict dialog keys; the Win11 dock style is parked on branch `feature/dock-win11`) and the files that hold them (`actions.rs`, `workspace.rs`, `folder_view.rs`, `sidebar_tree.rs`, `transfer_view.rs`, `conflict_dialog.rs`, `command_palette.rs`). On conflicts, keep the Commander customizations. All of them sit behind the `commander_mode` setting (Settings → Files → Details view, off by default; off = upstream behavior): the logic lives in `commander.rs`, `commander_workspace.rs`, `commander_icons.rs`, `folder_view/commander.rs` and `commander_transfer.rs` (and `rf-win/src/icon_font.rs`), and upstream files only hold short `fork`-commented hooks that check `crate::commander::enabled()`. Keep new custom code in those files.
+
+**After every change, update this file and `HANDOFF.md` without being asked** (the owner's standing rule, 2026-12-17). `HANDOFF.md` is in Vietnamese, newest entry first: what changed, how it was checked, what was not tried, which build is installed. This file only takes what stays true: rules, commands, behavior. Both belong to the fork branch; keep them out of pull requests to upstream.
+
+Commander mode decisions of the owner, not to be undone in a merge:
+- F5 / F6 to the other pane start at once, with no Yes / No box; a held key counts as one copy. The question for a name that is already there (Replace / Skip / Keep both / Choose) **stays**.
+- Ctrl+N opens a new tab, as Ctrl+T does, and never a window ("New window" stays in the menus).
+- The small path bar above each pane is hidden.
+- Icons, font and text size are Windows Explorer's.
 
 ## Build / run / test (Windows, MSVC toolchain; Rust stable, edition 2024)
 
@@ -31,6 +39,10 @@ cargo test -p rf-archive --test <file>      # one integration test file (crates/
   ```
   Other dev env switches live in `RUSTYFILES_*` (e.g. `NO_DOCK`, `NO_BACKDROP`, `FAKE_UPDATE`, `TRACE_START`, `PREVIEW_TRACE`); grep `crates/rf-app/src` for them.
 - UI automation / screenshots: `tools/ui.ps1` (dot-source: `Start-RF`, `Send-Keys`, `Shot-Screen`, `Stop-RF`), `tools/run-shot.ps1`, `tools/shot.ps1`.
+- Debug builds of rf-app overflow the stack when a folder opens (Commander mode on or off): use `--profile fast` or `--release` to look at the interface.
+- Three tests fail that failed before the changes of 2026-12-16 too: `settings_reset::tests::every_field_is_on_a_page_or_kept_or_named` (the fork's `commander_mode` is missing from the list of fields), `icon_theme::tests::special_folders_get_their_own_icon_names_without_leaking_to_subfolders` and, in rf-win, `datefmt::tests::a_chosen_pattern_keeps_the_month_name`.
+- The build stamp on Settings → About is the commit, with a `+` when tracked files had changes: commit before a release build that will be installed.
+- Installing over the owner's copy (`%LOCALAPPDATA%\rustyfiles\current`): only when asked, with the steps in `HANDOFF.md`. Never close the app while a copy or move runs (`%APPDATA%\rustyfiles\jobs\*.jrn`).
 - No `rustfmt` on the tree: don't reformat files you didn't change.
 
 ## Architecture
