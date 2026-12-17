@@ -6,7 +6,8 @@ Quy tắc: sau mỗi thay đổi, tự cập nhật file này và CLAUDE.md. M�
 
 - Checkout mới: `F:\GMPIT INS\Tools\RustyFiles`, nhánh `custom/commander-keyboard`; merge upstream `6e9b6b89` vào bản custom `9af9de1f`. Luôn ưu tiên giữ các tùy chỉnh Commander của người dùng.
 - Giữ cả lựa chọn renderer mới và icon Commander trong DirectLook; giữ icon Commander và tùy chọn icon sidebar mới ở Home. Các nhánh cũ được lưu dưới `refs/remotes/legacy/`, kể cả `feature/dock-win11`.
-- Build release và xác minh giao diện: đang thực hiện. Chưa cài đè bản đang dùng.
+- Build `cargo build --release --locked -p rf-app -p rf-dialog -p rf-shellguard -p rf-elevate -p rf-launcher` thành công (có cảnh báo). Chạy thử với cấu hình riêng và không có Dock: tiến trình còn chạy, Windows báo responding sau 15 giây; chưa kiểm tra thao tác Commander bằng giao diện. Chưa cài đè bản đang dùng.
+- Giữ checkout cũ: trong `target/release` có `Update-RustyFiles.vbs` ngoài Git và chưa kiểm kê đầy đủ dữ liệu bị Git bỏ qua. Không xóa trước khi xác minh và bảo toàn các dữ liệu cần giữ.
 
 ## Tình trạng hiện tại
 
