@@ -51,6 +51,17 @@ fn context_for(on: bool) -> &'static str {
     if on { "FolderView commander" } else { FOLDER_CTX }
 }
 
+/// Whether the app stays in the notification area (tray icon, process kept) once its last window closes. The owner's rule
+/// (2026-12-17): in Commander mode nothing runs in the background, closing the last window ends the app, whatever "Run in the
+/// background" says. Off: upstream's setting decides.
+pub fn stays_in_background(run_in_background: bool) -> bool {
+    background_for(run_in_background, enabled())
+}
+
+fn background_for(run_in_background: bool, on: bool) -> bool {
+    run_in_background && !on
+}
+
 /// A shortcut shown in a label: upstream's, or the one the mode binds instead.
 pub fn key_label(upstream: &'static str, commander: &'static str) -> &'static str {
     if enabled() { commander } else { upstream }
@@ -159,6 +170,14 @@ pub(crate) fn render_key_list(p: &crate::theme::Palette) -> gpui_kit::AnyElement
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_mode_never_stays_in_the_background() {
+        assert!(!background_for(true, true));
+        assert!(!background_for(false, true));
+        assert!(background_for(true, false));
+        assert!(!background_for(false, false));
+    }
 
     #[test]
     fn the_mode_is_off_by_default_and_survives_a_round_trip() {

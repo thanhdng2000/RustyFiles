@@ -30,7 +30,8 @@ pub(crate) fn next(main_window_open: bool, desktop_preview_open: bool, run_in_ba
 pub(crate) fn settle(cx: &mut App, switcher_preview: bool) {
     let main = crate::workspace::any_main_window(cx);
     let desktop = crate::shell::desktop::window_open(cx);
-    let background = cx.global::<crate::settings::Settings>().run_in_background;
+    // fork: Commander mode never stays in the notification area, the last window closing ends the app
+    let background = crate::commander::stays_in_background(cx.global::<crate::settings::Settings>().run_in_background);
     let what = next(main, desktop, background, crate::background::quitting(), switcher_preview || crate::background::one_shot());
     if what == Next::Nothing {
         return;

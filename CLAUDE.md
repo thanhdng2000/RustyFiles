@@ -16,6 +16,7 @@ Commander mode decisions of the owner, not to be undone in a merge:
 - Ctrl+N opens a new tab, as Ctrl+T does, and never a window ("New window" stays in the menus).
 - The small path bar above each pane is hidden.
 - Icons, font and text size are Windows Explorer's.
+- Nothing runs in the background: no tray icon, and closing the last window ends the app, whatever "Run in the background" says (`commander::stays_in_background`, hooked in `settings.rs` `sync_tray` and `last_window.rs`).
 
 ## Build / run / test (Windows, MSVC toolchain; Rust stable, edition 2024)
 
@@ -43,7 +44,7 @@ cargo test -p rf-archive --test <file>      # one integration test file (crates/
 - Debug builds of rf-app overflow the stack when a folder opens (Commander mode on or off): use `--profile fast` or `--release` to look at the interface.
 - Three tests fail that failed before the changes of 2026-12-16 too: `settings_reset::tests::every_field_is_on_a_page_or_kept_or_named` (the fork's `commander_mode` is missing from the list of fields), `icon_theme::tests::special_folders_get_their_own_icon_names_without_leaking_to_subfolders` and, in rf-win, `datefmt::tests::a_chosen_pattern_keeps_the_month_name`.
 - The build stamp on Settings → About is the commit, with a `+` when tracked files had changes: commit before a release build that will be installed.
-- Installing over the owner's copy (`%LOCALAPPDATA%\rustyfiles\current`): only when asked, with the steps in `HANDOFF.md`. Never close the app while a copy or move runs (`%APPDATA%\rustyfiles\jobs\*.jrn`).
+- Installing over the owner's copy (`%LOCALAPPDATA%\rustyfiles\current`): only when asked, with the steps in `HANDOFF.md`; the update script for this checkout is in `target/release/Update-RustyFiles.vbs`. Never close the app while a copy or move runs (`%APPDATA%\rustyfiles\jobs\*.jrn`).
 - No `rustfmt` on the tree: don't reformat files you didn't change.
 
 ## Architecture

@@ -2,11 +2,20 @@
 
 Quy tắc: sau mỗi thay đổi, tự cập nhật file này và CLAUDE.md. Mục mới nhất ở trên. Hành vi Commander mode và vị trí mã: `docs/custom-release.vi.md`.
 
+## Cập nhật ngày 2026-12-17 (Commander mode không chạy ngầm ở khay hệ thống)
+
+- Commander mode bật: không có icon rustyfiles ở khay hệ thống; đóng cửa sổ cuối cùng là thoát hẳn tiến trình, bất kể cài đặt "Chạy ngầm". Tắt Commander mode: theo cài đặt như upstream.
+- Mã: `commander::stays_in_background` trong `commander.rs`; hook ở `settings.rs` (`sync_tray`) và `last_window.rs` (`settle`). Test mới: `the_mode_never_stays_in_the_background`.
+- Chưa đổi: Dock và DirectLook là tiến trình riêng, vẫn theo cài đặt của chúng; DirectLook có thể hiện icon riêng nếu bật "icon DirectLook ở khay". Khởi động cùng Windows (`--background`) vẫn chạy không cửa sổ.
+- Đã kiểm tra (bản `--profile fast`, cấu hình riêng, "Chạy ngầm" bật): Commander mode bật thì không có icon và tiến trình thoát sau 0,1 giây khi đóng cửa sổ; tắt thì có icon và tiến trình vẫn chạy. Test `commander::`, `last_window::`, `background::` đều qua. Chưa thử đóng khi đang sao chép. Chưa cài đè bản đang dùng.
+- Lưu ý: DirectLook tự hiện icon của nó khi icon rustyfiles không còn (`look_tray_icon`, mặc định bật).
+
 ## Hợp nhất ngày 2026-12-17 tại thư mục mới
 
 - Checkout mới: `F:\GMPIT INS\Tools\RustyFiles`, nhánh `custom/commander-keyboard`; merge upstream `6e9b6b89` vào bản custom `9af9de1f`. Luôn ưu tiên giữ các tùy chỉnh Commander của người dùng.
 - Giữ cả lựa chọn renderer mới và icon Commander trong DirectLook; giữ icon Commander và tùy chọn icon sidebar mới ở Home. Các nhánh cũ được lưu dưới `refs/remotes/legacy/`, kể cả `feature/dock-win11`.
-- Build `cargo build --release --locked -p rf-app -p rf-dialog -p rf-shellguard -p rf-elevate -p rf-launcher` thành công (có cảnh báo). Chạy thử với cấu hình riêng và không có Dock: tiến trình còn chạy, Windows báo responding sau 15 giây; chưa kiểm tra thao tác Commander bằng giao diện. Chưa cài đè bản đang dùng.
+- Build `cargo build --release --locked -p rf-app -p rf-dialog -p rf-shellguard -p rf-elevate -p rf-launcher` thành công (có cảnh báo). Chạy thử với cấu hình riêng và không có Dock: tiến trình còn chạy, Windows báo responding sau 15 giây; chưa kiểm tra thao tác Commander bằng giao diện.
+- Theo yêu cầu, đã chạy `target/release/Update-RustyFiles.vbs`, cài bản 1.3.0-beta.2 và đối chiếu SHA-256 bốn tệp thực thi/thư viện; các hash khớp. Đã sao lưu `sq.version` và cập nhật phiên bản của nó. Bản sao lưu: `%LOCALAPPDATA%\rustyfiles\backup-custom-20261217-151005`. Khởi động lại ứng dụng: tiến trình còn chạy và phản hồi sau 8 giây.
 - Giữ checkout cũ: trong `target/release` có `Update-RustyFiles.vbs` ngoài Git và chưa kiểm kê đầy đủ dữ liệu bị Git bỏ qua. Không xóa trước khi xác minh và bảo toàn các dữ liệu cần giữ.
 
 ## Tình trạng hiện tại
