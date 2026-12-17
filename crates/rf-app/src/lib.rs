@@ -1150,7 +1150,12 @@ pub fn main() {
     let win_e = arg.as_deref() == Some(workspace::WIN_E_ARG);
     let explicit_this_pc = win_e || arg.as_deref().is_some_and(|a| a.eq_ignore_ascii_case(workspace::WIN_E_PLACE));
     // Win+E starting a fresh process opens where File Explorer is set to open (This PC or Home).
-    let arg = if win_e { Some(workspace::win_e_place().to_string()) } else { arg };
+    // (fork, Commander mode: Home; the settings are not read yet, so the mode is read here)
+    let arg = if win_e {
+        Some(commander::win_e_home(settings::Settings::load().commander_mode).unwrap_or_else(workspace::win_e_place).to_string())
+    } else {
+        arg
+    };
     // several folders on the command line (issue 125): a first one that is gone (moved, renamed) is passed over, not handed to Explorer
     // with its error, and the first one that is there opens instead; `first_taken` is how many arguments that used up
     let mut first_taken = 1;

@@ -1208,6 +1208,10 @@ pub(crate) const WIN_E_PLACE: &str = "shell:MyComputerFolder";
 
 /// Where Win+E opens: the place File Explorer's own "Open File Explorer to" names (`Explorer\Advanced\LaunchTo`).
 pub(crate) fn win_e_place() -> &'static str {
+    // fork, Commander mode: always Home (`commander::win_e_home`)
+    if let Some(home) = crate::commander::win_e_home(crate::commander::enabled()) {
+        return home;
+    }
     let launch_to = windows_registry::CURRENT_USER.open(rf_core::desktop::virtuals::KEY_ADVANCED).and_then(|k| k.get_u32("LaunchTo")).ok();
     win_e_place_for(launch_to)
 }
@@ -1685,7 +1689,9 @@ pub fn route_ipc_shown(msg: String, cx: &mut App) -> bool {
         crate::launch_prefetch::start(p);
     }
     // (with "open folders from other programs in a new window" on, no window takes it as a tab: issue 77)
-    let list = if cx.global::<crate::settings::Settings>().launch_in_new_window && !ours {
+    // (fork, Commander mode: Win+E is always a tab of the open window, `commander::win_e_in_a_tab`)
+    let win_e_tab = msg.trim() == WIN_E_ARG && crate::commander::win_e_in_a_tab();
+    let list = if cx.global::<crate::settings::Settings>().launch_in_new_window && !ours && !win_e_tab {
         Vec::new()
     } else {
         cx.try_global::<OpenWorkspaces>().map(|g| g.0.clone()).unwrap_or_default()

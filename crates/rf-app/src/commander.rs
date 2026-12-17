@@ -91,6 +91,18 @@ pub fn app_icon(chosen: Option<&str>, commander_mode: bool) -> Option<String> {
     }
 }
 
+/// Where Win+E opens. The owner's rule (2026-12-18): in Commander mode always Home, in a new tab of the window that is open (one
+/// window), whatever File Explorer's "Open File Explorer to" and Settings' "Open folders from other programs in a new window" say.
+/// `None`: upstream decides. The mode is passed in because a fresh process has not read its settings yet.
+pub(crate) fn win_e_home(commander_mode: bool) -> Option<&'static str> {
+    commander_mode.then_some(rf_core::history::HOME_SHELL_PARSING)
+}
+
+/// Whether Win+E takes a new tab of an open window although "Open folders from other programs in a new window" is on.
+pub(crate) fn win_e_in_a_tab() -> bool {
+    enabled()
+}
+
 /// A shortcut shown in a label: upstream's, or the one the mode binds instead.
 pub fn key_label(upstream: &'static str, commander: &'static str) -> &'static str {
     if enabled() { commander } else { upstream }
@@ -199,6 +211,13 @@ pub(crate) fn render_key_list(p: &crate::theme::Palette) -> gpui_kit::AnyElement
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn win_e_opens_home_in_the_mode() {
+        assert_eq!(win_e_home(true), Some(rf_core::history::HOME_SHELL_PARSING));
+        assert_eq!(rf_core::Location::from_shell_name(win_e_home(true).unwrap()), Some(rf_core::Location::Home));
+        assert_eq!(win_e_home(false), None);
+    }
 
     #[test]
     fn the_mode_never_stays_in_the_background() {
