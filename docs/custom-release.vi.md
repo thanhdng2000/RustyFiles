@@ -24,6 +24,7 @@ Mọi hành vi dưới đây chỉ có khi bật **Settings → Files → Detail
 | Tab / Shift+Tab | Xoay vòng thanh bên → khung trái → khung phải hoặc ngược lại. Khi thanh bên ẩn, chuyển giữa hai khung. |
 | Ctrl+Tab | Đưa focus từ một trong hai khung sang cây/menu bên trái khi thanh bên đang hiển thị và giữ nguyên khung đích để duyệt thư mục. |
 | Cây thư mục | ↑/↓ duyệt, ←/→ điều hướng nhánh, Space mở hoặc thu gọn nhánh kể cả dòng ổ đĩa. Enter mở thư mục trong khung tệp đang thao tác. |
+| Ctrl+N | Mở tab mới trong cửa sổ hiện tại, giống Ctrl+T (theo cài đặt tab mới). Mục New window trong menu vẫn mở cửa sổ mới. |
 | Ctrl+F6 / Ctrl+R / Ctrl+PageDown | Chuyển thẳng giữa hai khung, làm mới, chuyển tab kế tiếp. |
 
 Thanh thao tác F3–F8 và Alt+F4 nằm ở đáy cửa sổ, hỗ trợ bấm chuột. Khi copy hoặc move gặp tên trùng, câu hỏi tự nhận focus. Dùng ←/→ chọn **Replace**, **Skip**, **Keep both** hoặc **Choose…** (mặc định chọn sẵn **Replace**), rồi Enter. Enter còn đang giữ từ lúc bắt đầu copy không trả lời câu hỏi. Sau khi xử lý, focus quay về vị trí trước đó nếu người dùng chưa chuyển sang chỗ khác.

@@ -10331,7 +10331,7 @@ impl FolderView {
                 Item::action(t!("Yeni pencere"), MenuIcon::Lucide(L::AppWindow), move |window, cx| {
                     window.dispatch_action(Box::new(crate::actions::NewWindow), cx);
                 })
-                .hint("Ctrl+N"),
+                .hint(crate::commander::key_label("Ctrl+N", "")),
             );
         }
 

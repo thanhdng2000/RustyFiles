@@ -3344,6 +3344,10 @@ pub fn update(cx: &mut App, f: impl FnOnce(&mut Settings)) {
         crate::state_api::apply(s.state_api, cx);
     }
     s.apply_side_effects();
+    // fork: Commander mode has keys bound only while it is on
+    if s.commander_mode != old.commander_mode {
+        crate::actions::rebind(cx);
+    }
     apply_component_theme(cx);
     let icon_pack_changed = s.icon_theme != old.icon_theme || s.icon_theme_pack != old.icon_theme_pack || s.commander_mode != old.commander_mode;
     let theme_changed = s.theme != old.theme;

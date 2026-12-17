@@ -38,7 +38,7 @@ fn offered(mut cmds: Vec<Cmd>, terminal: bool) -> Vec<Cmd> {
 fn commands() -> Vec<Cmd> {
     vec![
         cmd!("Yeni sekme", "Ctrl+T", L::Plus, NewTab),
-        cmd!("Yeni pencere", "Ctrl+N", L::AppWindow, NewWindow),
+        cmd!("Yeni pencere", crate::commander::key_label("Ctrl+N", ""), L::AppWindow, NewWindow),
         cmd!("Sekmeyi kapat", "Ctrl+W", L::X, CloseTab),
         // (in the list so that Settings › Keyboard shortcuts shows them and they can be given other keys: issue 1066)
         cmd!("Sonraki sekme", "Ctrl+Tab", L::ChevronRight, NextTab),

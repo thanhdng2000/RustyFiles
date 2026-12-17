@@ -443,6 +443,8 @@ fn bind(cx: &mut App) {
     ]);
     // fork: Commander mode's keys, bound last so they win over the defaults above while the mode is on (see commander.rs)
     bind_defaults(cx, crate::commander::bindings());
+    // (not by `bind_defaults`: Ctrl+N stays a new tab when the user gave New tab keys of their own)
+    cx.bind_keys(crate::commander::window_bindings());
     bind_layout_shifted(cx);
 }
 

@@ -89,11 +89,21 @@ pub(crate) fn bindings() -> Vec<KeyBinding> {
     ]
 }
 
+/// The mode's keys for the whole window, wherever the keyboard is. They have no context to switch them off, so they are bound only
+/// while the mode is on: `settings::update` binds everything anew when its switch is turned.
+pub(crate) fn window_bindings() -> Vec<KeyBinding> {
+    window_bindings_for(enabled())
+}
+
+fn window_bindings_for(on: bool) -> Vec<KeyBinding> {
+    // (a tab as Ctrl+T opens it; "New window" stays in the menus)
+    if on { vec![KeyBinding::new("ctrl-n", crate::actions::NewTab, None)] } else { Vec::new() }
+}
 
 /// The mode's keys as Settings lists them under the switch (shown on or off, so the list says what the switch would give). Each one
 /// is checked against the bindings: `bindings()` here, the defaults in `actions::bind`, and the question's own keys
 /// (`commander_transfer.rs`).
-pub(crate) fn key_list() -> [(&'static str, &'static str); 16] {
+pub(crate) fn key_list() -> [(&'static str, &'static str); 17] {
     [
         ("↑ / ↓", t!("İmleci taşı (işaretler kalır)")),
         ("Space", t!("İşaretle / işareti kaldır")),
@@ -109,6 +119,7 @@ pub(crate) fn key_list() -> [(&'static str, &'static str); 16] {
         ("Tab / Shift+Tab", t!("Kenar çubuğu → sol panel → sağ panel arasında gez")),
         ("Ctrl+Tab", t!("Klasör ağacına geç")),
         ("Ctrl+F6", t!("Panelleri değiştir")),
+        ("Ctrl+N", t!("Yeni sekme")),
         ("Ctrl+R", t!("Yenile")),
         ("← / → + Enter", t!("Ad çakışması sorusunu yanıtla")),
     ]
@@ -181,6 +192,15 @@ mod tests {
             let ctx = b.predicate().map(|p| p.to_string()).unwrap_or_default();
             assert!(ctx.contains("commander") || ctx.contains(SIDEBAR_CTX),"{} would act with the mode off", b.action().name());
         }
+    }
+
+    #[test]
+    fn ctrl_n_opens_a_tab_only_while_the_mode_is_on() {
+        assert!(window_bindings_for(false).is_empty());
+        let on = window_bindings_for(true);
+        assert_eq!(on.len(), 1);
+        assert_eq!(on[0].action().name(), gpui_kit::Action::name(&crate::actions::NewTab));
+        assert_eq!(on[0].keystrokes()[0].key(), "n");
     }
 
     #[test]
