@@ -17,6 +17,7 @@ Commander mode decisions of the owner, not to be undone in a merge:
 - The small path bar above each pane is hidden.
 - Icons, font and text size are Windows Explorer's.
 - Nothing runs in the background: no tray icon, and closing the last window ends the app, whatever "Run in the background" says (`commander::stays_in_background`, hooked in `settings.rs` `sync_tray` and `last_window.rs`).
+- DirectLook has no tray icon either and always quits together with rustyfiles, even with its system-wide Space key on (`commander::look_icon`, `commander::look_leaves`). The Dock is left alone.
 
 ## Build / run / test (Windows, MSVC toolchain; Rust stable, edition 2024)
 

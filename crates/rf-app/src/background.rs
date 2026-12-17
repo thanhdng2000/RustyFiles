@@ -194,7 +194,8 @@ pub fn quit_all(cx: &mut App) {
     }
     // (sent here and now, not from a thread of its own: this process is about to end). Not when DirectLook has work of its own, the
     // Space key in Explorer and on the desktop (issue 681: after an Exit, Space in Explorer no longer worked until the next sign-in).
-    if !crate::look::config::LookSettings::load().stays_alone() {
+    // fork: in Commander mode it leaves all the same (`commander::look_leaves`)
+    if crate::commander::look_leaves(crate::look::config::LookSettings::load().stays_alone()) {
         rf_win::single_instance::send_to(&crate::look::ipc::app_name(), &crate::look::ipc::Msg::Quit.encode());
     }
     crate::workspace::save_all_sessions(cx);

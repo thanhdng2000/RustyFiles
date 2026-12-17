@@ -2,13 +2,20 @@
 
 Quy tắc: sau mỗi thay đổi, tự cập nhật file này và CLAUDE.md. Mục mới nhất ở trên. Hành vi Commander mode và vị trí mã: `docs/custom-release.vi.md`.
 
+## Cập nhật ngày 2026-12-17 (DirectLook thoát cùng rustyfiles trong Commander mode)
+
+- Commander mode bật: rustyfiles thoát (đóng cửa sổ cuối cùng hoặc "Thoát") thì DirectLook thoát theo, kể cả khi bật phím Space toàn hệ thống; DirectLook cũng không hiện icon ở khay. Tắt Commander mode: như upstream. Không đụng tới Dock.
+- Mã: `commander::look_leaves` (hook ở `lib.rs` `save_and_quit` và `background.rs` `quit_all`), `commander::look_icon` (hook ở `look/app.rs` `sync_tray`); `settings.rs` `update` báo DirectLook đọc lại cài đặt khi đổi Commander mode.
+- Đã kiểm tra (bản `--profile fast`, cấu hình riêng, phím Space toàn hệ thống và icon DirectLook đều bật): Commander mode bật thì cả hai không có icon và cùng thoát khi đóng cửa sổ; tắt thì DirectLook có icon và vẫn chạy. Test `commander::`, `last_window::`, `background::`, `look::` đều qua. Chưa thử: đổi Commander mode khi đang chạy, lệnh "Thoát", đóng khi đang sao chép. Chưa cài đè bản đang dùng.
+- Kiểm tra DirectLook riêng: phải tự chạy `directlook.exe --background` vì `RUSTYFILES_MULTI_INSTANCE` không khởi động sẵn nó; đặt thêm `RUSTYFILES_LOOK_INSTANCE`.
+- Còn lại: khởi động cùng Windows (`--background`) vẫn chạy ngầm không cửa sổ, và trong Commander mode thì không có icon nào báo hiệu.
+
 ## Cập nhật ngày 2026-12-17 (Commander mode không chạy ngầm ở khay hệ thống)
 
 - Commander mode bật: không có icon rustyfiles ở khay hệ thống; đóng cửa sổ cuối cùng là thoát hẳn tiến trình, bất kể cài đặt "Chạy ngầm". Tắt Commander mode: theo cài đặt như upstream.
 - Mã: `commander::stays_in_background` trong `commander.rs`; hook ở `settings.rs` (`sync_tray`) và `last_window.rs` (`settle`). Test mới: `the_mode_never_stays_in_the_background`.
-- Chưa đổi: Dock và DirectLook là tiến trình riêng, vẫn theo cài đặt của chúng; DirectLook có thể hiện icon riêng nếu bật "icon DirectLook ở khay". Khởi động cùng Windows (`--background`) vẫn chạy không cửa sổ.
+- Chưa đổi: Dock là tiến trình riêng, vẫn theo cài đặt của nó (DirectLook: xem mục trên). Khởi động cùng Windows (`--background`) vẫn chạy không cửa sổ.
 - Đã kiểm tra (bản `--profile fast`, cấu hình riêng, "Chạy ngầm" bật): Commander mode bật thì không có icon và tiến trình thoát sau 0,1 giây khi đóng cửa sổ; tắt thì có icon và tiến trình vẫn chạy. Test `commander::`, `last_window::`, `background::` đều qua. Chưa thử đóng khi đang sao chép. Chưa cài đè bản đang dùng.
-- Lưu ý: DirectLook tự hiện icon của nó khi icon rustyfiles không còn (`look_tray_icon`, mặc định bật).
 
 ## Hợp nhất ngày 2026-12-17 tại thư mục mới
 

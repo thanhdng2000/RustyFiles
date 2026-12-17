@@ -3373,7 +3373,9 @@ pub fn update(cx: &mut App, f: impl FnOnce(&mut Settings)) {
     // (DirectLook reads both from the file: the explorer theme, and background/tray settings for whether it shows its own tray icon)
     let directlook_reload = s.windows_file_explorer_theme != explorer_theme_before
         || s.run_in_background != old.run_in_background
-        || s.hide_tray_icon != old.hide_tray_icon;
+        || s.hide_tray_icon != old.hide_tray_icon
+        // fork: DirectLook shows no icon in Commander mode
+        || s.commander_mode != old.commander_mode;
     // the dialog DLL reads its per-app list from a file of its own (issue 371)
     if s.dialog_windows_apps != old.dialog_windows_apps {
         crate::picker::mirror_windows_apps(s.dialog_windows_apps.clone());

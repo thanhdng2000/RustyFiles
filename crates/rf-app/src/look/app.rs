@@ -101,7 +101,9 @@ fn quit(cx: &mut App) {
 fn sync_tray(cx: &App) {
     let sign = crate::background::tray_sign();
     let app_has_icon = rf_win::single_instance::is_announced(&sign);
-    if tray_wanted(cx.global::<LookSettings>().look_tray_icon, app_has_icon) {
+    // fork: no icon in Commander mode (`commander::look_icon`)
+    let own_setting = crate::commander::look_icon(cx.global::<LookSettings>().look_tray_icon, cx.global::<crate::settings::Settings>().commander_mode);
+    if tray_wanted(own_setting, app_has_icon) {
         rf_win::tray::show(tray_labels());
     } else {
         rf_win::tray::hide();

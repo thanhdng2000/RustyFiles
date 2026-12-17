@@ -62,6 +62,22 @@ fn background_for(run_in_background: bool, on: bool) -> bool {
     run_in_background && !on
 }
 
+/// Whether DirectLook leaves with rustyfiles. The owner's rule (2026-12-17): in Commander mode it always does, even when it serves
+/// the Space key in Explorer and on the desktop (`LookSettings::stays_alone`), which then waits for the next start of rustyfiles.
+pub fn look_leaves(stays_alone: bool) -> bool {
+    look_leaves_for(stays_alone, enabled())
+}
+
+fn look_leaves_for(stays_alone: bool, on: bool) -> bool {
+    on || !stays_alone
+}
+
+/// Whether DirectLook may put its own icon in the notification area, which it does as soon as rustyfiles has none. In Commander
+/// mode there is no icon at all. DirectLook is a process of its own: the mode comes from the settings it has read, not `enabled()`.
+pub fn look_icon(own_setting: bool, commander_mode: bool) -> bool {
+    own_setting && !commander_mode
+}
+
 /// A shortcut shown in a label: upstream's, or the one the mode binds instead.
 pub fn key_label(upstream: &'static str, commander: &'static str) -> &'static str {
     if enabled() { commander } else { upstream }
@@ -177,6 +193,20 @@ mod tests {
         assert!(!background_for(false, true));
         assert!(background_for(true, false));
         assert!(!background_for(false, false));
+    }
+
+    #[test]
+    fn directlook_always_leaves_with_the_app_in_the_mode() {
+        assert!(look_leaves_for(true, true));
+        assert!(look_leaves_for(false, true));
+        assert!(!look_leaves_for(true, false));
+        assert!(look_leaves_for(false, false));
+    }
+
+    #[test]
+    fn directlook_shows_no_icon_in_the_mode() {
+        assert!(!look_icon(true, true) && !look_icon(false, true));
+        assert!(look_icon(true, false) && !look_icon(false, false));
     }
 
     #[test]
