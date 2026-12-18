@@ -2,6 +2,12 @@
 
 Quy tắc: sau mỗi thay đổi, tự cập nhật file này và CLAUDE.md. Mục mới nhất ở trên. Hành vi Commander mode và vị trí mã: `docs/custom-release.vi.md`.
 
+## Cập nhật ngày 2026-12-18 (đường dẫn [..] cắt ở đầu; bản đang cài: `7d6f8702`)
+
+- Người dùng chọn "Cắt ở đầu": vẫn canh trái ngay sau "[..]", nhưng đường dẫn dài thì phần đầu thay bằng "…" (`text_ellipsis_start` của GPUI), nên luôn thấy tên thư mục đang mở. Chỉ trong Commander mode.
+- Test `commander::` + `parent_row` 11/11 qua. Kiểm tra ngầm bằng `tools/hidden-shot.ps1`: hai panel hiện "…224\scratchpad\...\Final versions", canh trái.
+- Đã cài đè, SHA-256 bốn tệp khớp; sao lưu `%LOCALAPPDATA%\rustyfiles\backup-custom-20261218-104137`; đã mở lại app.
+
 ## Cập nhật ngày 2026-12-18 (đường dẫn trên dòng [..] canh trái; bản đang cài: `2524683a`)
 
 - Theo yêu cầu "Chuyển sang canh trái": đường dẫn đầy đủ nằm ngay sau "[..]", canh trái, dài quá thì kết thúc bằng "…". Vẫn chỉ có trong Commander mode.
