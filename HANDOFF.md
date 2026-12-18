@@ -2,6 +2,14 @@
 
 Quy tắc: sau mỗi thay đổi, tự cập nhật file này và CLAUDE.md. Mục mới nhất ở trên. Hành vi Commander mode và vị trí mã: `docs/custom-release.vi.md`.
 
+## Cập nhật ngày 2026-12-18 (dòng [..] hiện đường dẫn đầy đủ; bản đang cài: `5000f98c`)
+
+- Commander mode bật: dòng `[..]` của mỗi panel hiện đường dẫn đầy đủ của thư mục panel đó, canh phải, màu chữ phụ; đường dẫn dài thì bị cắt ở bên trái để tên thư mục cuối vẫn đọc được. Tắt Commander mode: không có dòng `[..]` nên cũng không có đường dẫn.
+- Mã: `folder_view/commander.rs` (`render_parent_row`, `parent_row_path`), test `the_parent_row_shows_the_folders_full_path`; `commander::` và test mới 11/11 qua.
+- Kiểm tra chạy ngầm bằng `tools/hidden-shot.ps1` (mới): bản release chạy trên một desktop ẩn với cấu hình riêng, chụp bằng PrintWindow, không hiện gì trên màn hình người dùng. Commander bật: đường dẫn hiện ở hai panel, canh phải, cắt bên trái. Commander tắt: không có dòng `[..]`.
+- Đã cài đè: SHA-256 bốn tệp khớp. Sao lưu: `%LOCALAPPDATA%\rustyfiles\backup-custom-20261218-100621`. Đã mở lại app.
+- Chưa thử: bấm vào phần đường dẫn (cả dòng vẫn là nút lên thư mục cha, nhấp đúp để lên); thư mục mạng và đường dẫn rất ngắn như `C:\`.
+
 ## Quy tắc ngày 2026-12-18: test chạy ngầm
 
 - Người dùng: "Các tác vụ test cần phải chuyển qua chế độ chạy ngầm". Từ nay không mở cửa sổ, không click, không gửi phím trên màn hình người dùng khi test (`tools/ui.ps1` chỉ dùng trên desktop ẩn hoặc khi được hỏi trước). Dùng `cargo test`, `rustyfiles.exe --win-e` rồi kiểm tra cửa sổ và log.
