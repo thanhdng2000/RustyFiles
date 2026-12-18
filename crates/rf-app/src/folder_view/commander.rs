@@ -94,7 +94,19 @@ impl FolderView {
             })
             .child(Icon::new(L::ArrowUp).size(px(16.)).text_color(p.text))
             .text_size(crate::settings::list_text_px(window))
-            .child("[..]")
+            .child(div().flex_shrink_0().child("[..]"))
+            // The pane's full path, right-aligned (the owner's rule, 2026-12-18): with the small path bar hidden, this is where each
+            // pane says where it is. Too long a path is cut on the LEFT (the text is pushed past the start edge and clipped), so the
+            // folder's own name at the end stays readable.
+            .children(parent_row_path(&self.location()).map(|path| {
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .justify_end()
+                    .overflow_hidden()
+                    .child(div().flex_shrink_0().whitespace_nowrap().text_color(p.text_secondary).child(path))
+            }))
             .on_mouse_down(MouseButton::Left, cx.listener(|this, ev: &MouseDownEvent, window, cx| {
                 this.commit_rename_if_open(window, cx);
                 window.focus(&this.focus, cx);
@@ -105,5 +117,27 @@ impl FolderView {
                 cx.stop_propagation();
             }))
             .into_any_element()
+    }
+}
+
+/// The text the `[..]` row shows after "[..]": the folder's full path, as Windows writes it.
+pub(super) fn parent_row_path(loc: &Location) -> Option<String> {
+    match loc {
+        Location::Path(path) => Some(path.display().to_string()),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod parent_row_tests {
+    // (not `super::*`: the view's glob imports bring a `test` that shadows the attribute)
+    use super::parent_row_path;
+    use rf_core::Location;
+
+    #[test]
+    fn the_parent_row_shows_the_folders_full_path() {
+        let loc = Location::Path(std::path::PathBuf::from(r"F:\GMPIT Workspace\vtpms2010\GMPIT\DHNP\Deploy"));
+        assert_eq!(parent_row_path(&loc).as_deref(), Some(r"F:\GMPIT Workspace\vtpms2010\GMPIT\DHNP\Deploy"));
+        assert_eq!(parent_row_path(&Location::Home), None);
     }
 }
