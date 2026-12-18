@@ -96,10 +96,10 @@ impl FolderView {
             .text_size(crate::settings::list_text_px(window))
             .child(div().flex_shrink_0().child("[..]"))
             // The pane's full path, left-aligned right after "[..]" (the owner's rule, 2026-12-18; first right-aligned, then moved to
-            // the left the same day): with the small path bar hidden, this is where each pane says where it is. Too long a path ends
-            // in "…".
+            // the left the same day): with the small path bar hidden, this is where each pane says where it is. Too long a path is
+            // cut at the START ("…\Reports\Final"), so the open folder's own name always shows (the owner's choice).
             .children(parent_row_path(&self.location()).map(|path| {
-                div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().text_color(p.text_secondary).child(path)
+                div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis_start().text_color(p.text_secondary).child(path)
             }))
             .on_mouse_down(MouseButton::Left, cx.listener(|this, ev: &MouseDownEvent, window, cx| {
                 this.commit_rename_if_open(window, cx);
