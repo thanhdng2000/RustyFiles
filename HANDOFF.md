@@ -2,6 +2,12 @@
 
 Quy tắc: sau mỗi thay đổi, tự cập nhật file này và CLAUDE.md. Mục mới nhất ở trên. Hành vi Commander mode và vị trí mã: `docs/custom-release.vi.md`.
 
+## Quy tắc ngày 2026-12-18: test chạy ngầm
+
+- Người dùng: "Các tác vụ test cần phải chuyển qua chế độ chạy ngầm". Từ nay không mở cửa sổ, không click, không gửi phím trên màn hình người dùng khi test (`tools/ui.ps1` chỉ dùng trên desktop ẩn hoặc khi được hỏi trước). Dùng `cargo test`, `rustyfiles.exe --win-e` rồi kiểm tra cửa sổ và log.
+- Lý do: khi chụp ảnh cho release `v1.3.0-commander.2` đã chạy một bản thử có cửa sổ, click và phím đè lên ứng dụng người dùng đang làm. Bản thử đã đóng, ổ `R:` (subst) đã gỡ, rustyfiles đã cài được mở lại.
+- Release `v1.3.0-commander.2` (tag ở `62d152a9`): ảnh trong `docs/images/commander/`, chụp bằng cấu hình và dữ liệu mẫu riêng.
+
 ## Cập nhật ngày 2026-12-18 (Win+E mở Home ở tab mới; bản đang cài: `a350b886`)
 
 - Commander mode bật: Win+E luôn mở Home ở một tab mới của cửa sổ đang mở (chỉ một cửa sổ), bỏ qua "Open File Explorer to" của Explorer và cài đặt "Mở thư mục từ chương trình khác ở cửa sổ mới". Tắt Commander mode: như upstream.

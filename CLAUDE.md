@@ -43,6 +43,7 @@ cargo test -p rf-archive --test <file>      # one integration test file (crates/
   cargo run -p rf-app --bin rustyfiles -- C:\some\folder
   ```
   Other dev env switches live in `RUSTYFILES_*` (e.g. `NO_DOCK`, `NO_BACKDROP`, `FAKE_UPDATE`, `TRACE_START`, `PREVIEW_TRACE`); grep `crates/rf-app/src` for them.
+- **Tests run in the background** (the owner's standing rule, 2026-12-18: "các tác vụ test cần phải chuyển qua chế độ chạy ngầm"): the owner works on the same desktop, so no test opens windows, moves the mouse or sends keys there. Use `cargo test`, `rustyfiles.exe --win-e`-style handovers checked through windows and the log, or a separate hidden desktop; ask before anything visible.
 - UI automation / screenshots: `tools/ui.ps1` (dot-source: `Start-RF`, `Send-Keys`, `Shot-Screen`, `Stop-RF`), `tools/run-shot.ps1`, `tools/shot.ps1`.
 - Debug builds of rf-app overflow the stack when a folder opens (Commander mode on or off): use `--profile fast` or `--release` to look at the interface.
 - Three tests fail that failed before the changes of 2026-12-16 too: `settings_reset::tests::every_field_is_on_a_page_or_kept_or_named` (the fork's `commander_mode` is missing from the list of fields), `icon_theme::tests::special_folders_get_their_own_icon_names_without_leaking_to_subfolders` and, in rf-win, `datefmt::tests::a_chosen_pattern_keeps_the_month_name`.
