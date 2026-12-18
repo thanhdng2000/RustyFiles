@@ -2,6 +2,12 @@
 
 Quy tắc: sau mỗi thay đổi, tự cập nhật file này và CLAUDE.md. Mục mới nhất ở trên. Hành vi Commander mode và vị trí mã: `docs/custom-release.vi.md`.
 
+## Cập nhật ngày 2026-12-18 (đường dẫn trên dòng [..] canh trái; bản đang cài: `2524683a`)
+
+- Theo yêu cầu "Chuyển sang canh trái": đường dẫn đầy đủ nằm ngay sau "[..]", canh trái, dài quá thì kết thúc bằng "…". Vẫn chỉ có trong Commander mode.
+- Mã: `folder_view/commander.rs` `render_parent_row`. Test `commander::` + `parent_row` 11/11 qua.
+- Kiểm tra ngầm bằng `tools/hidden-shot.ps1`: hai panel đều hiện đường dẫn canh trái, cắt "…" ở cuối. Đã cài đè, SHA-256 bốn tệp khớp; sao lưu `%LOCALAPPDATA%\rustyfiles\backup-custom-20261218-102132`; đã mở lại app.
+
 ## Cập nhật ngày 2026-12-18 (dòng [..] hiện đường dẫn đầy đủ; bản đang cài: `5000f98c`)
 
 - Commander mode bật: dòng `[..]` của mỗi panel hiện đường dẫn đầy đủ của thư mục panel đó, canh phải, màu chữ phụ; đường dẫn dài thì bị cắt ở bên trái để tên thư mục cuối vẫn đọc được. Tắt Commander mode: không có dòng `[..]` nên cũng không có đường dẫn.
