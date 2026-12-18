@@ -2,6 +2,14 @@
 
 Quy tắc: sau mỗi thay đổi, tự cập nhật file này và CLAUDE.md. Mục mới nhất ở trên. Hành vi Commander mode và vị trí mã: `docs/custom-release.vi.md`.
 
+## Cập nhật ngày 2026-12-18 (Win+E mở Home ở tab mới; bản đang cài: `a350b886`)
+
+- Commander mode bật: Win+E luôn mở Home ở một tab mới của cửa sổ đang mở (chỉ một cửa sổ), bỏ qua "Open File Explorer to" của Explorer và cài đặt "Mở thư mục từ chương trình khác ở cửa sổ mới". Tắt Commander mode: như upstream.
+- Mã: `commander::win_e_home`, `commander::win_e_in_a_tab`; hook ở `workspace.rs` (`win_e_place`, `route_ipc_shown`), `shell/keylayer.rs` (`open_files_window`), `lib.rs` (tiến trình mới với `--win-e`). Test mới `win_e_opens_home_in_the_mode`; `commander::` 10/10 và các test `win_e` 5/5 qua.
+- Đã build release và cài đè: SHA-256 của `rustyfiles.exe`, `directlook.exe`, `rustyfiles_dialog.dll`, `rustyfiles-shellguard.exe` khớp. Sao lưu: `%LOCALAPPDATA%\rustyfiles\backup-custom-20261218-090755`.
+- Đã kiểm tra trên bản đã cài (Commander mode bật, rustyfiles là trình quản lý tệp mặc định, Dock tắt): chạy `rustyfiles.exe --win-e` hai lần thì cửa sổ đang mở có thêm hai tab Home ở cuối, không có cửa sổ hay tiến trình mới.
+- Chưa thử bằng phím Win+E thật: lớp phím bỏ qua phím giả lập (injected), nên Win+E giả lập rơi sang File Explorer (đã đóng hai cửa sổ Explorer mở ra do thử). Người dùng cần bấm thử Win+E thật.
+
 ## Phát hành lên GitHub ngày 2026-12-17 (chuẩn bị)
 
 - Bản custom tự cập nhật từ Releases của fork: `installer.rs` `REPO` và `settings_view.rs` `RELEASES_URL` trỏ tới `thanhdng2000/RustyFiles` (chú thích `fork`). Theme và add-on vẫn lấy từ upstream. Khi merge upstream, giữ hai dòng này.

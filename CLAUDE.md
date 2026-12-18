@@ -18,6 +18,7 @@ Commander mode decisions of the owner, not to be undone in a merge:
 - Icons, font and text size are Windows Explorer's.
 - Nothing runs in the background: no tray icon, and closing the last window ends the app, whatever "Run in the background" says (`commander::stays_in_background`, hooked in `settings.rs` `sync_tray` and `last_window.rs`).
 - DirectLook has no tray icon either and always quits together with rustyfiles, even with its system-wide Space key on (`commander::look_icon`, `commander::look_leaves`). The Dock is left alone.
+- Win+E opens Home in a new tab of the open window, never a new window (2026-12-18): File Explorer's "Open File Explorer to" and "Open folders from other programs in a new window" are ignored (`commander::win_e_home`, `commander::win_e_in_a_tab`; hooks in `workspace.rs` `win_e_place` / `route_ipc_shown`, `shell/keylayer.rs`, `lib.rs`). The key layer ignores injected keys, so a synthetic Win+E reaches File Explorer: test with `rustyfiles.exe --win-e` (the same handover).
 - The default app icon (windows, taskbar, shortcuts) is File Explorer's, read at run time from `explorer.exe` (`commander::app_icon`); an icon chosen in Settings wins. Never copy Microsoft's icon into the repo or the binary.
 
 ## Build / run / test (Windows, MSVC toolchain; Rust stable, edition 2024)
