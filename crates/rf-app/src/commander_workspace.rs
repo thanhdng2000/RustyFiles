@@ -360,6 +360,59 @@ impl Workspace {
                     })
             }))
     }
+
+    /// Commander mode: the command bar's Sort and View menus again in the address row, between the search and the Status Center (the
+    /// owner's request, 2026-12-22), so they are at hand in the row every page has. The command bar keeps its own.
+    pub(super) fn commander_address_buttons(&self, button_px: f32, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
+        let windows_icons = cx.global::<crate::settings::Settings>().windows_file_explorer_theme;
+        let can_organize = can_sort_or_filter(self.active_tab().read(cx).location());
+        let icon = move |icon: L| {
+            #[cfg(target_os = "windows")]
+            if windows_icons {
+                if let Some(glyph) = crate::icons::windows_theme_icon_glyph(icon) {
+                    return crate::icons::windows_theme_glyph(glyph, px(16.));
+                }
+            }
+            Icon::new(icon).size(px(16.)).into_any_element()
+        };
+        let button = |id: &'static str, picture: L, tip: &'static str, enabled: bool, cx: &mut Context<Self>, which: fn(&Self) -> crate::ctx_menu::BarMenu| {
+            // (where the button stands: its menu drops down from under it, its left edge under the button's)
+            let spot = std::rc::Rc::new(std::cell::Cell::new(Bounds::<Pixels>::default()));
+            let reported = spot.clone();
+            h_flex()
+                .id(id)
+                .relative()
+                .role(Role::Button)
+                .aria_label(crate::i18n::t(tip))
+                .h(px(button_px))
+                .px_1()
+                .gap_1()
+                .flex_shrink_0()
+                .items_center()
+                .rounded(theme::RADIUS_SM)
+                .text_color(if enabled { p.text } else { p.text_tertiary })
+                .tooltip(move |w, cx| gpui_kit::component::tooltip::Tooltip::new(crate::i18n::t(tip)).build(w, cx))
+                .child(icon(picture))
+                .child(div().text_color(p.text_secondary).child(icon(L::ChevronDown)))
+                .when(enabled, |d| {
+                    d.hover(|s| s.bg(p.hover)).active(|s| s.bg(p.pressed)).on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                        let menu = which(this);
+                        let b = spot.get();
+                        this.active_tab().clone().update(cx, |v, cx| v.show_bar_menu(menu, point(b.left(), b.bottom()), window, cx));
+                    }))
+                })
+                .child(canvas(move |b, _, _| reported.set(b), |_, _, _, _| ()).absolute().top_0().left_0().size_full())
+        };
+        h_flex()
+            .flex_shrink_0()
+            .items_center()
+            .child(button("cmd-sort", L::ArrowUpDown, "Sırala ve gruplandır", can_organize, cx, |_| crate::ctx_menu::BarMenu::Sort))
+            .child(button("cmd-view", L::LayoutGrid, "Görünüm", true, cx, |this| crate::ctx_menu::BarMenu::View {
+                dual: this.tabs[this.active].right.is_some(),
+                shelf: this.shelf_open,
+            }))
+            .into_any_element()
+    }
 }
 
 #[cfg(test)]
