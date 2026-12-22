@@ -39,6 +39,9 @@ pub fn enabled() -> bool {
 
 pub(crate) fn sync(on: bool) {
     ON.store(on, Ordering::Relaxed);
+    // The settings' readers (rf-settings) cannot call this crate: they ask through these hooks.
+    rf_settings::commander_hooks::set_enabled(on);
+    rf_settings::commander_hooks::register(crate::commander_icons::text_px, crate::commander_icons::interface_scale);
 }
 
 /// The file list's key context: upstream's, plus `commander` while the mode is on (the mode's keys are bound in

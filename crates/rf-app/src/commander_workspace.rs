@@ -172,7 +172,7 @@ impl Workspace {
         cx.notify();
     }
 
-    fn sidebar_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+    fn commander_sidebar_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         if !self.commander.sidebar_focus.is_focused(window) || event.keystroke.modifiers.modified() {
             return;
         }
@@ -221,7 +221,7 @@ impl Workspace {
     pub(super) fn commander_sidebar_keys(&self, d: Div, cx: &mut Context<Self>) -> Div {
         d.track_focus(&self.commander.sidebar_focus)
             .key_context(SIDEBAR_CTX)
-            .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| this.sidebar_key(event, window, cx)))
+            .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| this.commander_sidebar_key(event, window, cx)))
     }
 
     /// Each frame: whether the sidebar's cursor is shown, and the keyboard back to the list when the sidebar went away.

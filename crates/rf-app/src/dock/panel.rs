@@ -92,6 +92,8 @@ trait Hooks {
     fn focus_field(&self, _cx: &mut App) {}
     /// Opens the text right-click menu on the view's text field at `screen_pos` (logical screen coords).
     fn field_context_menu(&self, _screen_pos: Point<Pixels>, _cx: &mut App) {}
+    /// The Start panel's power menu opens with it (the desktop's Alt+F4, issue 4166); only the Start panel has one.
+    fn show_power_menu(&self, _cx: &mut App) {}
     /// The dock ends: the window goes with it.
     fn remove(&self, cx: &mut App);
 }
@@ -234,7 +236,8 @@ impl Hooks for StartHooks {
         let room = host::monitor_work(cx)
             .zip(host::visible_glass_rect(Kind::Left, cx))
             .map(|((scale, work), glass)| if host::vertical(cx) { work.height() as f32 / scale } else { rf_win::dock::startpage::room_above(glass.top, work.top, scale, geo::GAP) });
-        (START_SIZE.0, room.map_or(START_SIZE.1, rf_win::dock::startpage::panel_height))
+        let d = super::start::dims(cx);
+        (d.w, room.map_or(d.max_h, |room| rf_win::dock::startpage::panel_height_in(d, room)))
     }
     fn redraw(&self, cx: &mut App) {
         // (the growth starting, moving or ending is what moves the field between the panel's top and the island's row: its placeholder follows)
@@ -248,6 +251,9 @@ impl Hooks for StartHooks {
     }
     fn field_context_menu(&self, screen_pos: Point<Pixels>, cx: &mut App) {
         let _ = self.handle.update(cx, |v, window, cx| v.open_field_menu(screen_pos, window, cx));
+    }
+    fn show_power_menu(&self, cx: &mut App) {
+        let _ = self.handle.update(cx, |v, _, cx| v.show_power_menu(cx));
     }
     fn remove(&self, cx: &mut App) {
         let _ = self.handle.update(cx, |v, window, cx| {
@@ -276,7 +282,8 @@ fn create_start(cx: &mut App) -> bool {
     let Some(island) = panel(cx).and_then(|p| p.left_island.clone()) else { return false };
     let display = cx.primary_display().map(|d| d.id());
     let isl = island.clone();
-    let Some(handle) = open_hidden(START_SIZE, display, near, scale, move |window, cx| StartView::new(isl, window, cx), cx) else { return false };
+    let d = super::start::dims(cx);
+    let Some(handle) = open_hidden((d.w, d.max_h), display, near, scale, move |window, cx| StartView::new(isl, window, cx), cx) else { return false };
     let Ok(hwnd) = handle.update(cx, |_, window, _| crate::look::window::hwnd_of(window)) else { return false };
     let Ok(view) = handle.entity(cx) else { return false };
     let window = handle.window_id();
@@ -412,6 +419,18 @@ pub fn start_field_context_menu(screen_pos: Point<Pixels>, cx: &mut App) {
     hooks.field_context_menu(screen_pos, cx);
 }
 
+/// Opens the Start panel with its power menu showing (Alt+F4 on our own desktop, issue 4166, when Explorer is not there to show
+/// Windows' "Shut Down Windows" box). Open already, it only shows the menu. False: Start could not open (see `toggle_start_reported`).
+pub fn open_start_power_menu(cx: &mut App) -> bool {
+    let open = panel(cx).is_some_and(|p| p.open == Some(PanelId::START));
+    if !open && !toggle_start_reported(cx) {
+        return false;
+    }
+    let Some(hooks) = panel(cx).and_then(|p| p.slot(PanelId::START)).map(|s| s.hooks.clone()) else { return false };
+    hooks.show_power_menu(cx);
+    true
+}
+
 /// The island button's click on this monitor's dock: opens the Start panel there, closes it when it is the open one there (open on
 /// another monitor's dock, it moves).
 pub fn toggle_start_on(mon: MonId, cx: &mut App) {
@@ -458,8 +477,8 @@ pub fn toggle_control_centre_on(mon: MonId, cx: &mut App) {
     more::toggle_made(PanelId::CONTROL_CENTRE, mon, cx);
 }
 
-/// A right click on the right island's volume symbol: the control centre with its list of output devices open. One that is open
-/// opens the list where it is (it is not closed, as the left click on the symbol would); a closed one is opened.
+/// A right click on the right island's volume symbol with the menu switch off: the control centre with its list of output devices
+/// open. One that is open opens the list where it is (it is not closed, as the left click on the symbol would); a closed one is opened.
 pub fn show_output_devices_on(mon: MonId, cx: &mut App) {
     super::control_centre::ask_detail(super::cc_model::Detail::Outputs, cx);
     if !panel(cx).is_some_and(|p| p.open == Some(PanelId::CONTROL_CENTRE)) {
@@ -560,9 +579,17 @@ fn placed(kind: Kind, glass: Rect, size: (f32, f32), scale: f32, side: Side, wor
     geo::clear_of_islands(rect, &others, scale, work, edge)
 }
 
+pub(super) fn grown_content(id: PanelId, window: Rect, panel: Rect, side: Side) -> Rect {
+    if side == Side::Right && id != OVERFLOW {
+        grow_panels::content_rect_full_width(window, panel)
+    } else {
+        grow_panels::content_rect_in(window, panel, Corner::from(side), id != OVERFLOW)
+    }
+}
+
 /// Where a panel's own content stands: inside the grown glass when it grows, else it is the window.
 fn content_of(id: PanelId, grown: Option<Rect>, panel_rect: Rect, side: Side) -> Rect {
-    grown.map_or(panel_rect, |g| grow_panels::content_rect_in(g, panel_rect, Corner::from(side), id != OVERFLOW))
+    grown.map_or(panel_rect, |g| grown_content(id, g, panel_rect, side))
 }
 
 /// Whether the open panel is dark: the tone of the island it sits above at this moment decides (the island follows what is behind its
@@ -583,6 +610,10 @@ fn open_panel(id: PanelId, cx: &mut App) {
         if id != PanelId::START {
             return;
         }
+        host::peek_over_fullscreen(cx);
+    } else if id == PanelId::START && host::is_peeking(cx) {
+        // Start again while the moment of an earlier one still runs over the game: the moment starts again with it, else it ran out
+        // under this panel and the game's "full screen" that came then closed the panel (issue 2718)
         host::peek_over_fullscreen(cx);
     }
     let Some((scale, work)) = host::monitor_work(cx) else { return };
@@ -780,26 +811,35 @@ fn refit(id: PanelId, size: Option<(f32, f32)>, cx: &mut App) {
     if p.rect == rect && p.content == content {
         return;
     }
+    let moved = p.rect != rect;
     {
         let p = cx.global_mut::<PanelHost>();
         p.rect = rect;
         p.content = content;
     }
-    // (the island's window is raised again in the same task: moving a topmost window puts it at the top of the topmost windows, over the
-    // island's row, which would stay covered and swallow its clicks until the watch looked at the order 50 ms later)
-    let island_above = grown.and_then(|_| grow_host::island_to_raise(cx));
-    // (the glass and the region are in the window's coordinates: they are sent in the same task as the move, not a frame later)
-    let resend = grown.and_then(|_| grow_host::after_move(cx));
-    cx.spawn(async move |_| {
-        geo::show_at(hwnd, rect);
-        if let Some(island) = island_above {
-            rf_win::dock::island::raise(island);
-        }
-        if let Some(resend) = resend {
-            resend();
-        }
-    })
-    .detach();
+    if moved {
+        // Refit the tray in place: raising it again covers a program's open context menu.
+        let overflow = id == OVERFLOW;
+        let island_above = if overflow { None } else { grown.and_then(|_| grow_host::island_to_raise(cx)) };
+        // The glass and region move in the same task as their window.
+        let resend = grown.and_then(|_| grow_host::after_move(cx));
+        cx.spawn(async move |_| {
+            if overflow {
+                geo::reposition(hwnd, rect);
+            } else {
+                geo::show_at(hwnd, rect);
+                if let Some(island) = island_above {
+                    rf_win::dock::island::raise(island);
+                }
+            }
+            if let Some(resend) = resend {
+                resend();
+            }
+        })
+        .detach();
+    } else if let Some(resend) = grown.and_then(|_| grow_host::after_move(cx)) {
+        cx.spawn(async move |_| resend()).detach();
+    }
     // (and a frame is asked for, outside the update this may be running in: the view's own update cannot be entered again)
     if grown.is_some() {
         cx.defer(move |cx| redraw(id, cx));
@@ -1093,6 +1133,28 @@ pub fn shutdown(cx: &mut App) {
     let p = cx.remove_global::<PanelHost>();
     for s in &p.slots {
         s.hooks.remove(cx);
+    }
+}
+
+#[cfg(test)]
+mod expanded_panel_tests {
+    use super::{CALENDAR, EJECT, NOTIFICATIONS, OVERFLOW, PanelId, Rect, Side, grown_content};
+
+    #[test]
+    fn expanded_right_panels_fill_each_monitor_and_tray_overflow_keeps_its_grid() {
+        for (left, glass_width, scale) in [(0, 1116, 2.0_f32), (-700, 680, 1.25_f32)] {
+            let glass = Rect::from_xywh(left, 120, glass_width, 540);
+            for (panel_id, preferred_width) in [(CALENDAR, 340.0), (NOTIFICATIONS, 380.0), (PanelId::CONTROL_CENTRE, 360.0), (EJECT, 300.0)] {
+                let width = (preferred_width * scale).round() as i32;
+                let panel = Rect::from_xywh(glass.right - width, 130, width, 410);
+                assert_eq!(grown_content(panel_id, glass, panel, Side::Right), Rect::from_xywh(left, 130, glass_width, 410));
+            }
+            let overflow_width = (232.0 * scale).round() as i32;
+            let overflow = Rect::from_xywh(glass.right - overflow_width, 130, overflow_width, 180);
+            assert_eq!(grown_content(OVERFLOW, glass, overflow, Side::Right), overflow);
+            let left_panel = Rect::from_xywh(left, 130, overflow_width, 180);
+            assert_eq!(grown_content(PanelId::START, glass, left_panel, Side::Left), left_panel);
+        }
     }
 }
 

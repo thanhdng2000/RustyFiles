@@ -1,7 +1,7 @@
 //! Commander mode's part of the file list (fork custom, see `crate::commander`): the keyboard cursor moves apart from the marks
 //! (Space marks, Esc clears), and a `[..]` row heads the list (↑ from the first row, Enter or a double click goes up). A child
 //! module of `folder_view.rs`, so it reaches the view's private parts; `folder_view.rs` keeps the calls, and with the mode off
-//! [`FolderView::uses_keyboard_marks`] and [`FolderView::has_parent_row`] are false, which leaves every call site upstream's.
+//! [`FolderView::uses_keyboard_marks`] and [`FolderView::commander_parent_row`] are false, which leaves every call site upstream's.
 
 use super::*;
 
@@ -12,7 +12,7 @@ impl FolderView {
     }
 
     pub(super) fn point_at(&mut self, vi: usize) {
-        self.parent_row_focused = false;
+        self.commander_parent_focus = false;
         if self.uses_keyboard_marks() {
             self.cursor = Some(vi);
             self.anchor = Some(vi);
@@ -22,7 +22,7 @@ impl FolderView {
     }
 
     pub(super) fn toggle_cursor_selection(&mut self, cx: &mut Context<Self>) {
-        if self.parent_row_focused {
+        if self.commander_parent_focus {
             return;
         }
         if let Some(&ei) = self.cursor.and_then(|vi| self.visible.get(vi)) {
@@ -39,17 +39,17 @@ impl FolderView {
 
     /// [`shows_marking_cursor`](Self::shows_marking_cursor) for code that has no `window`, with the focus asked beforehand.
     pub(super) fn marking_cursor_at(&self, vi: usize, focused: bool) -> bool {
-        !self.parent_row_focused && self.uses_keyboard_marks() && self.cursor == Some(vi) && focused
+        !self.commander_parent_focus && self.uses_keyboard_marks() && self.cursor == Some(vi) && focused
     }
 
     /// The `[..]` row heads the list: a real folder with a parent, not a file dialog, and the mode on.
-    pub(super) fn has_parent_row(&self) -> bool {
+    pub(super) fn commander_parent_row(&self) -> bool {
         crate::commander::enabled() && !self.picking && matches!(self.location(), Location::Path(_)) && self.location().parent().is_some()
     }
 
-    pub(super) fn focus_parent_row(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn commander_focus_parent_row(&mut self, cx: &mut Context<Self>) {
         // Navigation has focus without becoming part of the file selection.
-        self.parent_row_focused = true;
+        self.commander_parent_focus = true;
         self.focus_walk = false;
         self.cursor = None;
         self.anchor = None;
@@ -61,22 +61,22 @@ impl FolderView {
             return;
         }
         let step = self.row_step();
-        if self.parent_row_focused {
+        if self.commander_parent_focus {
             if !down || self.visible.is_empty() {
                 return;
             }
             self.cursor = None;
-        } else if !down && self.has_parent_row() && self.cursor.is_none_or(|row| row < step as usize) {
-            self.focus_parent_row(cx);
+        } else if !down && self.commander_parent_row() && self.cursor.is_none_or(|row| row < step as usize) {
+            self.commander_focus_parent_row(cx);
             return;
-        } else if self.visible.is_empty() && self.has_parent_row() {
-            self.focus_parent_row(cx);
+        } else if self.visible.is_empty() && self.commander_parent_row() {
+            self.commander_focus_parent_row(cx);
             return;
         }
         self.move_cursor(if down { step } else { -step }, false, cx);
     }
 
-    pub(super) fn render_parent_row(&self, p: &Palette, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn render_commander_parent_row(&self, p: &Palette, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         div()
             .id("parent-directory")
             .flex()
@@ -89,7 +89,7 @@ impl FolderView {
             .rounded(theme::RADIUS_SM)
             .cursor_pointer()
             .hover(|row| row.bg(p.hover))
-            .when(self.parent_row_focused && self.focus.is_focused(window), |row| {
+            .when(self.commander_parent_focus && self.focus.is_focused(window), |row| {
                 row.child(div().absolute().inset_0().rounded(theme::RADIUS_SM).border_1().border_color(p.accent))
             })
             .child(Icon::new(L::ArrowUp).size(px(16.)).text_color(p.text))
@@ -104,7 +104,7 @@ impl FolderView {
             .on_mouse_down(MouseButton::Left, cx.listener(|this, ev: &MouseDownEvent, window, cx| {
                 this.commit_rename_if_open(window, cx);
                 window.focus(&this.focus, cx);
-                this.focus_parent_row(cx);
+                this.commander_focus_parent_row(cx);
                 if is_second_click(ev.click_count) {
                     this.up(cx);
                 }

@@ -45,9 +45,8 @@ const FILE_NAME_MATCH: i32 = 60;
 const RUN_COMMAND: i32 = 990;
 /// Results per kind.
 const MAX_APPS: usize = 4;
-pub(crate) const DEFAULT_FILE_RESULT_LIMIT: usize = 7;
-/// The most file candidates the index returns per drive (issue 1847).
-pub(crate) const MAX_FILE_RESULT_LIMIT: usize = 60;
+// how many files are listed, and the most the index returns per drive (issue 1847): in rf-settings, the setting is read with them
+pub(crate) use rf_settings::{DEFAULT_FILE_RESULT_LIMIT, MAX_FILE_RESULT_LIMIT};
 const MAX_BOOKMARKS: usize = 3;
 /// Minimum pointer travel (logical px) before a held press becomes a file drag.
 const DRAG_THRESHOLD_PX: f32 = 8.0;
@@ -722,23 +721,10 @@ fn forget_in(map: &mut HashMap<String, Use>, picks: &mut Picks, key: Option<&str
 // ---------------------------------------------------------------------------------------------
 // Matching and ranking (pure)
 
-/// Lower case without Turkish / accented letters' marks: "Şarkı" and "sarki" match.
+/// Lower case without Turkish / accented letters' marks, through the shared search folding:
+/// "Şarkı" and "sarki" match, and an Arabic name folds the way the folder filter folds it.
 pub fn fold(s: &str) -> String {
-    s.chars()
-        .flat_map(char::to_lowercase)
-        .filter(|c| *c != '\u{307}')
-        .map(|c| match c {
-            'ş' => 's',
-            'ğ' => 'g',
-            'ü' | 'û' => 'u',
-            'ö' => 'o',
-            'ç' => 'c',
-            'ı' | 'î' => 'i',
-            'â' | 'á' | 'à' | 'ä' => 'a',
-            'é' | 'è' | 'ê' | 'ë' => 'e',
-            c => c,
-        })
-        .collect()
+    rf_core::entry::fold_search(s)
 }
 
 /// How well `name` matches the folded query `q`: whole name, start, start of a word, anywhere.
@@ -934,6 +920,31 @@ fn direct_web_url(query: &str) -> Option<String> {
     Some(url)
 }
 
+/// `%NAME%` replaced by that environment variable's value; a name that is not set stays as written, and so does a lone `%`.
+fn expand_percent_vars(s: &str) -> std::borrow::Cow<'_, str> {
+    if !s.contains('%') {
+        return std::borrow::Cow::Borrowed(s);
+    }
+    let mut out = String::new();
+    let mut rest = s;
+    while let Some(start) = rest.find('%') {
+        out.push_str(&rest[..start]);
+        let after = &rest[start + 1..];
+        match after.find('%').map(|end| (end, std::env::var(&after[..end]))) {
+            Some((end, Ok(value))) if end > 0 => {
+                out.push_str(&value);
+                rest = &after[end + 1..];
+            }
+            _ => {
+                out.push('%');
+                rest = after;
+            }
+        }
+    }
+    out.push_str(rest);
+    std::borrow::Cow::Owned(out)
+}
+
 /// Resolve a complete drive path directly, even when it has not been indexed.
 fn direct_file_path(query: &str) -> Option<Item> {
     let query = query.trim();
@@ -941,7 +952,9 @@ fn direct_file_path(query: &str) -> Option<Item> {
     let query = query.strip_prefix('"').and_then(|path| path.strip_suffix('"'))
         .or_else(|| query.strip_prefix('\'').and_then(|path| path.strip_suffix('\'')))
         .unwrap_or(query);
-    let path = Path::new(query);
+    // "%appdata%" and "%temp%\logs" are paths too, as in Win+R and the address bar (Discord, 2026-12-17: they went to the web search)
+    let query = expand_percent_vars(query);
+    let path = Path::new(&*query);
     // A popup has no current folder to resolve relative paths against. A pasted network share
     // can stall on an offline server, so only drive paths are looked up here.
     if !path.is_absolute() || !matches!(path.components().next(), Some(std::path::Component::Prefix(p)) if matches!(p.kind(), std::path::Prefix::Disk(_))) {
@@ -1154,13 +1167,8 @@ pub(crate) fn search_files(query: &str, index_on: bool) -> FilesFound {
             }
         }
     }
-    // what was opened before is always a candidate (the cap above could leave it out); only a
-    // name that matches is looked for on the disk
-    for u in used.values() {
-        if let Target::Path { path, .. } = &u.target
-            && (glob || score(&file_name(path), &q).is_some())
-            && path.exists()
-        {
+    for path in matching_history(&used, query) {
+        if path.exists() {
             add(path.clone(), &mut hits);
         }
     }
@@ -1179,6 +1187,20 @@ pub(crate) fn search_files(query: &str, index_on: bool) -> FilesFound {
         }
     }
     FilesFound { items: f, index_building, index_off }
+}
+
+/// History can include a file beyond the index's result cap. Only probe matching paths on disk.
+fn matching_history<'a>(used: &'a HashMap<String, Use>, query: &str) -> impl Iterator<Item = &'a PathBuf> {
+    let q = fold(query.trim());
+    // Index hits already matched the wildcard, but a history entry has not.
+    let glob = query.contains(['*', '?']).then(|| rf_win::search::name_matcher(query));
+    used.values().filter_map(move |u| match &u.target {
+        Target::Path { path, .. } => {
+            let name = file_name(path);
+            glob.as_ref().map_or_else(|| score(&name, &q).is_some(), |matches| matches(&name)).then_some(path)
+        }
+        _ => None,
+    })
 }
 
 /// What was opened before (for the candidates it adds) and what use lifts an item by for this query: how often it is opened
@@ -1263,6 +1285,12 @@ pub fn toggle(cx: &mut App) {
             return;
         }
         host(cx).window = None;
+    }
+    // A full screen game or video keeps the screen: the hotkey stays closed over it (issue 4248). Closing an open
+    // window above still works. A maximised window is not full screen and still opens the search.
+    if rf_win::dock::fullscreen::foreground_is_fullscreen() {
+        log::info!("quick search: a full screen program is in front and the window stays closed");
+        return;
     }
     let images = match host(cx).images.clone() {
         Some(i) => i,
@@ -1493,6 +1521,22 @@ impl QuickSearch {
         let Some(item) = self.items.get(self.selected).cloned() else { return };
         let engine = cx.global::<Settings>().web_search;
         match (&item.target, how) {
+            (Target::App { id, name }, How::ShowInFolder) => {
+                // Ctrl+Enter on an app shows its program in its folder, as Start does (issue 4096: it started the app). The program
+                // is found on the shell thread; a Store app has none to show, and is not started instead
+                let app = rf_win::apps::App { id: id.clone(), name: name.clone() };
+                cx.spawn(async move |_, cx| {
+                    let loc = cx.background_executor().spawn(async move { rf_win::dock::startapps::location(&app) }).await;
+                    match loc {
+                        Some(p) => {
+                            let msg = format!("{}{}", crate::workspace::SELECT_HERE_PREFIX, p.display());
+                            let _ = cx.update(|cx| crate::workspace::route_ipc(msg, cx));
+                        }
+                        None => log::info!("quick search: the app has no program to show in its folder"),
+                    }
+                })
+                .detach();
+            }
             (Target::App { id, name }, _) => {
                 let app = rf_win::apps::App { id: id.clone(), name: name.clone() };
                 launch(move || {
@@ -1587,11 +1631,15 @@ impl QuickSearch {
         let wid = window.window_handle().window_id();
         let me_hwnd = crate::look::window::hwnd_of(window);
         let query = self.input.read(cx).value().to_string();
-        let ui_thread = unsafe { windows::Win32::System::Threading::GetCurrentThreadId() };
-        unsafe {
+        #[cfg(windows)]
+        let ui_thread = unsafe {
+            let tid = windows::Win32::System::Threading::GetCurrentThreadId();
             // Release GPUI's mouse capture so the Windows shell OLE drag loop can take over.
             let _ = windows::Win32::UI::Input::KeyboardAndMouse::ReleaseCapture();
-        }
+            tid
+        };
+        #[cfg(not(windows))]
+        let ui_thread = 0u32;
         rf_win::dnd::drag_asked();
         let (tx, rx) = futures::channel::oneshot::channel::<Result<u32, String>>();
         let path = press.path;
@@ -1666,6 +1714,7 @@ fn should_close_after_drag(effect: u32, me: isize, front: isize) -> bool {
 }
 
 /// The class and the program of a window, for the log: "Chrome_WidgetWin_1 of chrome.exe".
+#[cfg(windows)]
 fn window_owner(hwnd: isize) -> String {
     use windows::Win32::Foundation::HWND;
     use windows::Win32::UI::WindowsAndMessaging::{GetClassNameW, GetWindowThreadProcessId};
@@ -1680,6 +1729,11 @@ fn window_owner(hwnd: isize) -> String {
     unsafe { GetWindowThreadProcessId(h, Some(&mut pid)) };
     let exe = rf_win::switcher::source::exe_of(pid).and_then(|p| p.file_name().map(|f| f.to_string_lossy().into_owned())).unwrap_or_else(|| format!("pid {pid}"));
     format!("{class} of {exe}")
+}
+
+#[cfg(not(windows))]
+fn window_owner(_hwnd: isize) -> String {
+    "no window".into()
 }
 
 fn close_later<T>(cx: &mut Context<T>) {
@@ -1749,6 +1803,21 @@ fn list_height(max_h: f32, notes: f32, titles: usize) -> f32 {
     (max_h - 61. - 31. - notes).min(ROW_H * LIST_ROWS + TITLE_H * titles as f32).max(ROW_H * 2.)
 }
 
+/// Small rustyfiles mark shown in the HyperSearch box so users know which app owns the Alt+Space overlay (issue 2295).
+fn hypersearch_logo() -> Option<AnyElement> {
+    static LOGO: std::sync::OnceLock<Option<Arc<RenderImage>>> = std::sync::OnceLock::new();
+    let img = LOGO.get_or_init(|| crate::brand::small_logo_image(40)).clone()?;
+    Some(
+        div()
+            .id("qs-brand")
+            .flex_shrink_0()
+            .opacity(0.85)
+            .tooltip(|w, cx| gpui_kit::component::tooltip::Tooltip::new("rustyfiles HyperSearch").build(w, cx))
+            .child(gpui_kit::img(img).size(px(20.)).object_fit(ObjectFit::Contain))
+            .into_any_element(),
+    )
+}
+
 impl Render for QuickSearch {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = Palette::for_window(window);
@@ -1814,6 +1883,9 @@ impl Render for QuickSearch {
                     .group("qs-row")
                     .relative()
                     .h(px(ROW_H))
+                    // the list has a max height and scrolls: a row that may shrink is pressed down to its icon instead when
+                    // the results are taller than the list (a letter or two typed), and the rows touch (issue 4416)
+                    .flex_shrink_0()
                     .px_2()
                     .gap_3()
                     .items_center()
@@ -1965,7 +2037,8 @@ impl Render for QuickSearch {
                                     d.child(crate::seasonal::frost_corners(corner, 0., p.dark))
                                 })
                                 .child(Icon::new(L::Search).size(px(20.)).text_color(p.text_secondary))
-                                .child(div().flex_1().text_lg().child(crate::text_menu::input(&self.input).appearance(false))),
+                                .child(div().flex_1().text_lg().child(crate::text_menu::input(&self.input).appearance(false)))
+                                .children(hypersearch_logo()),
                         )
                         .when(n > 0 || self.index_building, |d| d.child(div().h(px(1.)).w_full().bg(p.divider)))
                         .when(self.index_building, |d| {
@@ -2064,6 +2137,20 @@ mod tests {
     use super::{Bookmark, Section, Target, WebSearch, direct_web_url, drag_path, fold, parse_bookmarks, recycle_bin_item, score, score_with, search, web_url};
 
     #[test]
+    fn punctuation_in_a_web_query_does_not_bring_back_unrelated_files() {
+        use super::{Use, matching_history};
+        let target = Target::Path { path: "Report7.PDF".into(), dir: false };
+        let used = [(target.key(), Use { count: 50, last: 1, title: String::new(), detail: String::new(), target })].into();
+        for query in ["what is rust?", "why * here", "*.txt", "report??.pdf", "report* ext:txt"] {
+            assert_eq!(matching_history(&used, query).count(), 0, "{query}");
+        }
+        for query in ["report", "*.pdf", "REPORT?.pdf", "report* ext:pdf", "*"] {
+            assert_eq!(matching_history(&used, query).count(), 1, "{query}");
+        }
+        assert_eq!(web_url(WebSearch::Google, "why? *"), "https://www.google.com/search?q=why%3F+%2A");
+    }
+
+    #[test]
     fn forgetting_one_item_takes_its_use_and_its_choices_and_nothing_else() {
         use super::{Pick, Picks, Target, Use, forget_in};
         use std::collections::HashMap;
@@ -2144,6 +2231,21 @@ mod tests {
         assert!(missing.is_none());
         assert!(super::direct_file_path(r"sample image.png").is_none());
         assert!(super::direct_file_path(r"C:sample image.png").is_none());
+    }
+
+    #[test]
+    fn a_path_written_with_an_environment_variable_is_found() {
+        let root = std::env::var("SystemRoot").unwrap();
+        let found = super::direct_file_path("%systemroot%").unwrap();
+        assert_eq!(found.target, Target::Path { path: std::path::PathBuf::from(&root), dir: true });
+        let inside = super::direct_file_path(r" %SystemRoot%\System32 ").unwrap();
+        assert_eq!(inside.target, Target::Path { path: std::path::Path::new(&root).join("System32"), dir: true });
+        // a name that is not set, a lone sign and a percent in a plain search stay as they were typed
+        assert_eq!(super::expand_percent_vars(r"%no such name here%\a"), r"%no such name here%\a");
+        assert_eq!(super::expand_percent_vars("100% done"), "100% done");
+        assert_eq!(super::expand_percent_vars("%%"), "%%");
+        assert!(super::direct_file_path(r"%no such name here%\a").is_none());
+        assert!(super::direct_file_path("50% off").is_none());
     }
 
     #[test]
