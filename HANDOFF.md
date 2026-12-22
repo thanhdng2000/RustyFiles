@@ -2,6 +2,11 @@
 
 Quy tắc: sau mỗi thay đổi, tự cập nhật file này và CLAUDE.md. Mục mới nhất ở trên. Hành vi Commander mode và vị trí mã: `docs/custom-release.vi.md`.
 
+## Cập nhật ngày 2026-12-21 (chỉ sửa CLAUDE.md; bản đang cài vẫn là `7d6f8702`)
+
+- `/init`: CLAUDE.md đã có, chỉ bổ sung: remote `upstream` (gelenmedya) và `origin` (fork thanhdng2000); năm crate còn thiếu (rf-convert, rf-glass, rf-elevate, rf-launcher, rf-linux); GPUI nay vá từ `gelenmedya/rf-gpui`, không còn là fork `gpui-pre-windows`.
+- Kiểm tra bằng cách đọc `Cargo.toml` và `git remote -v`. Không đổi mã, không build, không cài.
+
 ## Cập nhật ngày 2026-12-18 (đường dẫn [..] cắt ở đầu; bản đang cài: `7d6f8702`)
 
 - Người dùng chọn "Cắt ở đầu": vẫn canh trái ngay sau "[..]", nhưng đường dẫn dài thì phần đầu thay bằng "…" (`text_ellipsis_start` của GPUI), nên luôn thấy tên thư mục đang mở. Chỉ trong Commander mode.
