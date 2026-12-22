@@ -2,6 +2,13 @@
 
 Quy tắc: sau mỗi thay đổi, tự cập nhật file này và CLAUDE.md. Mục mới nhất ở trên. Hành vi Commander mode và vị trí mã: `docs/custom-release.vi.md`.
 
+## Cập nhật ngày 2026-12-22 (nút Sắp xếp / Bố cục trên hàng địa chỉ; bản đang cài: `1d433b2d`)
+
+- Commander mode bật: nút Sắp xếp (⇅) và Bố cục (⊞) của thanh lệnh có thêm một bản ở hàng địa chỉ, giữa ô tìm kiếm và nút Status Center (người dùng khoanh vị trí). Thanh lệnh vẫn giữ nút của nó. Commander tắt: không có. Mã: `commander_workspace.rs` `commander_address_buttons`, hook một dòng trong `workspace.rs` `render_toolbar`. Menu mở ngay dưới nút.
+- Chụp ngầm bằng `tools/hidden-shot.ps1`: bật thì hai nút hiện đúng chỗ, tắt thì không. Chưa thử bấm mở menu (desktop ẩn không nhận chuột).
+- **Sửa sai của mục dưới:** lệnh build cũ `-p rf-app --bin rustyfiles --bin directlook` nay lỗi (upstream chuyển `directlook.exe` sang `rf-launcher`), và `| tail` che mất lỗi. Bản "cài đè" lúc 15:25 thực ra vẫn là exe cũ. Lần này build như CI (`-p rf-app -p rf-dialog -p rf-shellguard -p rf-elevate -p rf-launcher`, cargo exit 0, 20 phút), cài đè, SHA-256 bốn tệp khớp; sao lưu `%LOCALAPPDATA%\rustyfiles\backup-custom-20261222-162504`; đã mở lại app. `rustyfiles-elevated.exe` không nằm trong script nên vẫn là bản cũ.
+- Release `v1.3.3-commander.1` trên GitHub do CI build nên đúng, nhưng chưa có hai nút này. Chưa push.
+
 ## Cập nhật ngày 2026-12-22 (gộp upstream 1.3.3-beta.1; bản đang cài: `33172e72`)
 
 - Gộp toàn bộ 920 commit của `upstream/main` (`e72bac69`) vào nhánh `merge/upstream-2026-12-22` (commit merge `33172e72`), ưu tiên giữ Commander mode. Chưa đưa sang `custom/commander-keyboard`, chưa push.
