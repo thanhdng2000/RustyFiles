@@ -11,6 +11,7 @@ Quy tắc: sau mỗi thay đổi, tự cập nhật file này và CLAUDE.md. M�
 - Chụp ngầm bằng `tools/hidden-shot.ps1`: Commander bật có `[..]` + đường dẫn cắt đầu, thanh F3–F8, icon Explorer, ẩn thanh đường dẫn nhỏ; Commander tắt giống upstream.
 - Chưa thử: các phím (↑/↓ lên `[..]`, Space, Esc, Tab/Ctrl+Tab, F5/F6 trùng tên) vì desktop ẩn không nhận phím; cần bạn bấm thử trên bản đã cài.
 - Đã cài đè, SHA-256 bốn tệp khớp; sao lưu `%LOCALAPPDATA%\rustyfiles\backup-custom-20261222-152550`; đã mở lại app.
+- Theo yêu cầu, đã push `custom/commander-keyboard` (`d20d8d27`) lên `origin` và tag `v1.3.3-commander.1`; workflow Release build và tạo pre-release trên fork. Push lần đầu bị ngắt ("remote end hung up", 920 commit): chạy lại với `git -c http.postBuffer=524288000 push` thì qua. Upstream thêm job Linux vào `release.yml`: hai job `linux` và `linux-upload` hỏng (fork không phát hành Linux), không chặn bản Windows. Release https://github.com/thanhdng2000/RustyFiles/releases/tag/v1.3.3-commander.1 (pre-release) có Setup.exe, Portable.zip, gói nupkg x64 + ARM64, `releases.win.json`; VirusTotal qua; đã gắn ghi chú tiếng Việt. Chưa thử cập nhật thật trên máy khác.
 
 ## Cập nhật ngày 2026-12-21 (chỉ sửa CLAUDE.md; bản đang cài vẫn là `7d6f8702`)
 
