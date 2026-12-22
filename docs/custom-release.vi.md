@@ -54,17 +54,18 @@ Logic Commander nằm trong các tệp riêng. Tệp upstream chỉ giữ các l
 
 | Tệp upstream có lời gọi | Lời gọi |
 | --- | --- |
-| `settings.rs` | Trường `commander_mode` (mặc định tắt) và `commander::sync` trong `apply_side_effects`. |
+| `settings.rs` | `commander::sync` trong `apply_side_effects` (từ 2026-12-22, trường `commander_mode` nằm ở `rf-settings`, xem dòng dưới). |
+| `crates/rf-settings/src/lib.rs` | Trường `commander_mode` (mặc định tắt) và hook một dòng trong `icon_theme`, `windows_placeholder_icons`, `effective_windows_preview_icons`, `list_text_px`, `text_rem`. Chúng hỏi qua tệp riêng của fork `rf-settings/src/commander_hooks.rs`, được `commander::sync` cập nhật (rf-settings không gọi được rf-app). |
 | `settings_view.rs`, `i18n_en.rs`, `locales/vi.json` | Công tắc ở Settings → Files → Details view và chữ TR/EN/VI. |
 | `actions.rs` | `bind_defaults(cx, crate::commander::bindings())` ở cuối `bind`. |
 | `workspace.rs` | Khai báo module, trường `commander`, các lời gọi trong `route_ipc_shown`, `cycle_focus`, chuyển tệp sang khung kia, thanh bên, thanh trạng thái, `EditFiles`, `SwitchPane`, thanh F3–F8. |
-| `folder_view.rs` | Trường `parent_row_focused`, các lời gọi `point_at`/`move_vertical`/`render_parent_row`/Space, context phím `commander::folder_context()`. |
+| `folder_view.rs` | Trường `commander_parent_focus`, các lời gọi `point_at`/`move_vertical`/`render_commander_parent_row`/`commander_parent_row`/Space, context phím `commander::folder_context()`. Upstream có hàng ".." riêng (setting `parent_row`) và phím Total Commander (`tc_keys`): khi Commander bật, `has_parent_row` của upstream trả false và ↑/↓, Space của Commander chạy trước. |
 | `sidebar_tree.rs` | Space mở/thu nhánh, Tab rời cây khi có hai khung, `focus_tree_for_active_folder`. |
 | `transfer_view.rs` | Khai báo module, tham số `keyboard` cho `strip`/`cards`/`card`. |
 | `conflict_dialog.rs` | `commander::dialog_key`. |
 | `command_palette.rs` | `commander::key_label` cho Yenile/F5, Panel değiştir/F6, Diğer panele kopyala/F5. |
 | `lib.rs`, `look/app.rs` | `with_assets(commander_icons::Assets)`. |
-| `settings.rs` (icon/font) | `icon_theme`, `windows_placeholder_icons`, `effective_windows_preview_icons`, `list_text_px`, `apply_component_theme`, xóa cache icon khi đổi chế độ. |
+| `settings.rs` (icon/font) | `apply_component_theme`, xóa cache icon khi đổi chế độ (các hàm icon/cỡ chữ nay ở `rf-settings`, xem trên). |
 | `workspace.rs`, `sidebar_tree.rs`, `folder_view.rs`, `bookmarks_bar.rs`, `themes.rs`, `icons.rs`, `image_cache.rs` (icon) | Các lời gọi `commander_icons::*`, `commander_place_icon`, `windows_folder_ui`, `windows_theme_glyph_named`. |
 | `rf-win/src/shell.rs` | `has_user_open_choice` (F3). |
 

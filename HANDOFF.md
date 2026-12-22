@@ -2,6 +2,16 @@
 
 Quy tắc: sau mỗi thay đổi, tự cập nhật file này và CLAUDE.md. Mục mới nhất ở trên. Hành vi Commander mode và vị trí mã: `docs/custom-release.vi.md`.
 
+## Cập nhật ngày 2026-12-22 (gộp upstream 1.3.3-beta.1; bản đang cài: `33172e72`)
+
+- Gộp toàn bộ 920 commit của `upstream/main` (`e72bac69`) vào nhánh `merge/upstream-2026-12-22` (commit merge `33172e72`), ưu tiên giữ Commander mode. Chưa đưa sang `custom/commander-keyboard`, chưa push.
+- Upstream chuyển Settings sang crate mới `crates/rf-settings`. Trường `commander_mode` và năm hook (icon, cỡ chữ danh sách, `text_rem`) đặt lại ở đó, hỏi qua tệp riêng `rf-settings/src/commander_hooks.rs`, do `commander::sync` cập nhật.
+- Upstream có tính năng giống của fork (đều tắt mặc định): hàng ".." (`parent_row`), phím Total Commander (`tc_keys`), vòng Tab (`tab_focus_cycle`). Khi Commander bật: hàng `[..]`, ↑/↓ và Space của Commander chạy trước, hàng ".." của upstream tắt. Tên trùng của fork được thêm tiền tố: `commander_parent_focus`, `commander_parent_row`, `commander_focus_parent_row`, `render_commander_parent_row`, `commander_sidebar_key`.
+- Kiểm tra: `cargo check` rf-app và rf-dialog qua. Test rf-app/rf-win/rf-core/rf-settings: chỉ còn 3 lỗi cũ đã biết, thêm `preview::tests::the_pane_asks_for_a_programs_and_shortcuts_own_icon_at_256_px` (máy này có trình thumbnail đăng ký cho `.txt`, phụ thuộc máy, fork không sửa `preview.rs`). Số dòng hook Commander ở mọi tệp bằng hoặc nhiều hơn trước khi gộp.
+- Chụp ngầm bằng `tools/hidden-shot.ps1`: Commander bật có `[..]` + đường dẫn cắt đầu, thanh F3–F8, icon Explorer, ẩn thanh đường dẫn nhỏ; Commander tắt giống upstream.
+- Chưa thử: các phím (↑/↓ lên `[..]`, Space, Esc, Tab/Ctrl+Tab, F5/F6 trùng tên) vì desktop ẩn không nhận phím; cần bạn bấm thử trên bản đã cài.
+- Đã cài đè, SHA-256 bốn tệp khớp; sao lưu `%LOCALAPPDATA%\rustyfiles\backup-custom-20261222-152550`; đã mở lại app.
+
 ## Cập nhật ngày 2026-12-21 (chỉ sửa CLAUDE.md; bản đang cài vẫn là `7d6f8702`)
 
 - `/init`: CLAUDE.md đã có, chỉ bổ sung: remote `upstream` (gelenmedya) và `origin` (fork thanhdng2000); năm crate còn thiếu (rf-convert, rf-glass, rf-elevate, rf-launcher, rf-linux); GPUI nay vá từ `gelenmedya/rf-gpui`, không còn là fork `gpui-pre-windows`.
