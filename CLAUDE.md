@@ -26,7 +26,7 @@ Commander mode decisions of the owner, not to be undone in a merge:
 
 ```
 cargo +stable check --locked -p rf-app --bin rustyfiles
-cargo build --release --locked -p rf-app --bin rustyfiles --bin directlook   # -> target/release/
+cargo build --release --locked -p rf-app -p rf-dialog -p rf-shellguard -p rf-elevate -p rf-launcher   # what CI ships -> target/release/
 cargo build --profile fast -p rf-app        # release w/o LTO, incremental: fast iteration on optimized builds (target/fast/)
 cargo run --release -p rf-app --bin rustyfiles
 cargo test -p rf-app -p rf-win -p rf-core   # main suites; CI runs `cargo test --workspace`
@@ -36,6 +36,7 @@ cargo test -p rf-archive --test <file>      # one integration test file (crates/
 
 - CI (`.github/workflows/ci.yml`) also builds `-p rf-dialog`, and ARM64 via `--target aarch64-pc-windows-msvc` (needs clang on PATH for `ring`).
 - `.cargo/config.toml` links the C runtime statically (`+crt-static`) and fetches git deps with the git CLI.
+- `directlook.exe` is now `rf-launcher`'s small stub (DirectLook runs in `rustyfiles.exe --directlook`): `-p rf-app --bin directlook` no longer exists and cargo stops at it. Check cargo's own exit code, not a pipe's (`| tail` hides a failed build), and the exe's time before installing.
 - `release` uses thin LTO and `panic = "abort"`; a one-line change relinks for minutes. Use `--profile fast` or dev while iterating; published builds and speed numbers come from `--release`.
 - A successful build only proves it compiles; UI behavior must be checked by running the app.
 - Isolated test run (does not touch the real settings or the running instance):
