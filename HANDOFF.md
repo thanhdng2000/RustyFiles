@@ -2,6 +2,11 @@
 
 Quy tắc: sau mỗi thay đổi, tự cập nhật file này và CLAUDE.md. Mục mới nhất ở trên. Hành vi Commander mode và vị trí mã: `docs/custom-release.vi.md`.
 
+## Phát hành ngày 2026-12-23: `v1.3.4-commander.1`
+
+- Tag ở `97c9206b` (bản gộp 1.3.4-beta.1 + themes 17). Release (pre-release) https://github.com/thanhdng2000/RustyFiles/releases/tag/v1.3.4-commander.1: Setup.exe, Portable.zip, nupkg x64 + ARM64, VirusTotal qua, ghi chú tiếng Việt đã gắn. Job Linux hỏng như mọi lần.
+- Máy trên `1.3.3-commander.3` hoặc `1.3.0-commander.x` tự thấy bản này; `1.3.3-commander.1/.2` phải cài tay bằng Setup.exe. Bản cài trên máy này là `3af098ff` (cùng mã nguồn, chỉ khác tài liệu và `themes/`). Chưa thử cập nhật thật trên máy khác.
+
 ## Cập nhật ngày 2026-12-23 (themes/ của fork chỉ còn 17 theme)
 
 - Theo yêu cầu "chỉ sử dụng các themes đang có ở local" rồi "commit nó lên repo của tôi": `themes/` của fork chỉ còn 17 theme, đặt phẳng theo id. Gồm 10 theme giống Windows nhất do tôi chọn bằng cách so màu với Windows 11 Explorer:
