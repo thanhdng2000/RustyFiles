@@ -2,6 +2,15 @@
 
 Quy tắc: sau mỗi thay đổi, tự cập nhật file này và CLAUDE.md. Mục mới nhất ở trên. Hành vi Commander mode và vị trí mã: `docs/custom-release.vi.md`.
 
+## Cập nhật ngày 2026-12-23 (gộp upstream 1.3.4-beta.1; bản đang cài: `3af098ff`)
+
+- Gộp 392 commit (147 không phải merge) của `upstream/main` (`42d03281`, 1.3.4-beta.1) vào `custom/commander-keyboard` (commit merge `3af098ff`, nhánh tạm `merge/upstream-2026-12-23`). Chưa push, chưa phát hành.
+- Xung đột 9 chỗ / 4 tệp, giữ Commander trước: `folder_view.rs` (phím Thùng rác của upstream trước, rồi `[..]`/↑↓ Commander), `settings_view.rs` (form báo lỗi mới của upstream, `RELEASES_URL` vẫn trỏ fork), `transfer_view.rs` + `workspace.rs` (giữ chữ ký có `QuestionKeyboard`/`&mut Window` của fork, lấy `views_for(window.window_handle(), ...)` của upstream).
+- Kiểm tra: `cargo check` rf-app + rf-dialog qua; số dòng hook Commander từng tệp y hệt trước khi gộp; sửa dấu `/`, `fork_release`, `REPO` còn nguyên. Test: chỉ 4 lỗi cũ đã biết. Chụp ngầm: `[..]`, thanh F3–F8, nút Sắp xếp/Bố cục, icon Explorer đều còn.
+- Đã cài đè, SHA-256 bốn tệp khớp; sao lưu `%LOCALAPPDATA%\rustyfiles\backup-custom-20261223-151911`; đã mở lại app.
+- Theo yêu cầu, đã chép 1.967 theme của repo gốc (`themes/` và `themes/zed/`, dàn phẳng theo id như kho theme cài) vào `%APPDATA%\rustyfiles\themes`. Thấy thêm thư mục `zed` ở đó và 1.953 thư mục theme chưa commit trong `themes/` của repo (tạo 15:03, không phải phiên này): chưa xóa, chờ người dùng.
+- Chưa thử: phím trên cửa sổ thật.
+
 ## Cập nhật ngày 2026-12-23 (Check for updates không thấy bản của fork; bản đang cài: `d5742486`)
 
 - Lỗi: About báo "rustyfiles is up to date" dù đã có `v1.3.3-commander.2`. Nguyên nhân: upstream thêm bộ lọc kênh cập nhật (`installer.rs` `ChannelSource`). Bản chạy có `CARGO_PKG_VERSION` = `1.3.3-beta.1` nên theo kênh Canary, mà Canary chỉ nhận bản `-beta`; `1.3.3-commander.N` bị loại.
