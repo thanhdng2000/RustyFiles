@@ -2,6 +2,18 @@
 
 Quy tắc: sau mỗi thay đổi, tự cập nhật file này và CLAUDE.md. Mục mới nhất ở trên. Hành vi Commander mode và vị trí mã: `docs/custom-release.vi.md`.
 
+## Cập nhật ngày 2026-12-23 (F7: thư mục mới tên theo giờ)
+
+- Commander mode: F7 (phím và nút trên thanh F3–F8) tạo thư mục tên `yyyymmdd_hhmm` (ví dụ `20261223_1138`; trùng thì `20261223_1138 (2)`), ô đổi tên mở sẵn và giữ nguyên chờ người dùng bấm Enter (Esc giữ tên giờ). Ô đổi tên luôn mở, kể cả khi tắt "đổi tên sau khi tạo". Ctrl+Shift+N và menu New vẫn là "New folder" như upstream. Trong archive, FTP, thiết bị: như upstream.
+- Mã: action `commander::NewStampedFolder` (phím F7 và nút F7), xử lý ở `commander_workspace.rs` `commander_actions`, tạo ở `folder_view/commander.rs` `create_stamped_folder`, `stamp_name`. Test `f7_names_the_folder_for_the_minute`; test `commander` 22/22 qua.
+- Chưa thử trên cửa sổ thật (desktop ẩn không nhận phím).
+
+## Cập nhật ngày 2026-12-23 (hộp Open: đường dẫn dùng dấu `/`)
+
+- Lỗi: trong Sql+ (Ctrl+O, hộp Open của rustyfiles), dán `F:/PERS/_ClaudeWork/PQR/...md` rồi bấm Open thì không mở gì. Nguyên nhân: `picker.rs` `resolve` để nguyên dấu `/`, `rf-dialog` `item_for` đưa nó cho `SHCreateItemFromParsingName` (lỗi `0x80070057`) và `SHSimpleIDListFromPath` (rỗng), nên app nhận danh sách rỗng như khi bấm Cancel. Log có `picker answer: The pipe is being closed`.
+- Sửa ở cả hai đầu: `resolve` đổi `/` thành `\` (chỉ trên Windows), `item_for` cũng đổi trước khi gọi Windows. Test mới trong `picker::tests::names_round_trip`; `picker::` 16/16 qua, `rf-dialog` biên dịch được. Lỗi này là của upstream, không thuộc Commander.
+- App đã nạp DLL cũ (Sql+ đang mở) phải khởi động lại mới dùng DLL mới. Chưa thử trên Sql+ thật.
+
 ## Cập nhật ngày 2026-12-22 (nút Sắp xếp / Bố cục trên hàng địa chỉ; bản đang cài: `1d433b2d`)
 
 - Commander mode bật: nút Sắp xếp (⇅) và Bố cục (⊞) của thanh lệnh có thêm một bản ở hàng địa chỉ, giữa ô tìm kiếm và nút Status Center (người dùng khoanh vị trí). Thanh lệnh vẫn giữ nút của nó. Commander tắt: không có. Mã: `commander_workspace.rs` `commander_address_buttons`, hook một dòng trong `workspace.rs` `render_toolbar`. Menu mở ngay dưới nút.
