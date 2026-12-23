@@ -213,9 +213,23 @@ pub(crate) fn render_key_list(p: &crate::theme::Palette) -> gpui_kit::AnyElement
         .into_any_element()
 }
 
+/// One of the fork's own releases on its GitHub page ("1.3.3-commander.2", `installer::REPO`). Upstream's update channels take a
+/// pre-release only when it is a beta (Canary) or with Nightly, so the fork's releases were never offered and About said "up to date"
+/// (2026-12-23): every copy of the fork takes them, whatever the channel. Pure.
+pub(crate) fn fork_release(version: &str) -> bool {
+    let v = version.trim().trim_start_matches('v').split('+').next().unwrap_or("");
+    v.split_once('-').is_some_and(|(_, pre)| pre.starts_with("commander"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_forks_releases_are_updates_on_every_channel() {
+        assert!(fork_release("1.3.3-commander.2") && fork_release("v1.3.0-commander.1") && fork_release("1.4.0-commander.1+abc"));
+        assert!(!fork_release("1.3.3") && !fork_release("1.3.3-beta.1") && !fork_release("1.4.0-nightly.20261218.abc1234"));
+    }
 
     #[test]
     fn win_e_opens_home_in_the_mode() {

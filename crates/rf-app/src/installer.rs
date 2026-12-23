@@ -321,7 +321,8 @@ struct ChannelSource {
 impl UpdateSource for ChannelSource {
     fn get_release_feed(&self, channel: &str, app: &velopack::bundle::Manifest, staged_user_id: &str) -> Result<VelopackAssetFeed, velopack::Error> {
         let mut feed = self.inner.get_release_feed(channel, app, staged_user_id)?;
-        feed.Assets.retain(|a| self.channel.accepts(&a.Version));
+        // (fork: its own releases are kept on every channel, `commander::fork_release`)
+        feed.Assets.retain(|a| self.channel.accepts(&a.Version) || crate::commander::fork_release(&a.Version));
         Ok(feed)
     }
     fn download_release_entry(&self, asset: &VelopackAsset, local_file: &Path, progress_sender: Option<std::sync::mpsc::Sender<i16>>) -> Result<(), velopack::Error> {
@@ -338,7 +339,8 @@ fn manager() -> Option<UpdateManager> {
     // a beta or nightly copy follows at least its own channel (`UpdateChannel::effective`); pre-releases are asked for
     // whenever the channel is not Stable, and the feed is then narrowed to the channel's own releases
     let channel = update_channel().effective(env!("CARGO_PKG_VERSION"));
-    let prereleases = channel != crate::settings::UpdateChannel::Stable;
+    // fork: the fork's releases are all pre-releases ("1.3.3-commander.2"), asked for on every channel (`commander::fork_release`)
+    let prereleases = true;
     UpdateManager::new(ChannelSource { inner: GithubSource::new(REPO, None, prereleases), channel }, None, None).ok()
 }
 
