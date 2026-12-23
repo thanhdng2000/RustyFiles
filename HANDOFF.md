@@ -2,6 +2,11 @@
 
 Quy tắc: sau mỗi thay đổi, tự cập nhật file này và CLAUDE.md. Mục mới nhất ở trên. Hành vi Commander mode và vị trí mã: `docs/custom-release.vi.md`.
 
+## Phát hành ngày 2026-12-23: `v1.3.3-commander.2`
+
+- Push `custom/commander-keyboard` (`e896809f`) và tag `v1.3.3-commander.2` lên `origin`. Release (pre-release) https://github.com/thanhdng2000/RustyFiles/releases/tag/v1.3.3-commander.2: Setup.exe, Portable.zip, nupkg x64 + ARM64, VirusTotal qua; ghi chú tiếng Việt đã gắn. Job Linux hỏng như lần trước (fork không phát hành Linux).
+- Gồm: nút Sắp xếp / Bố cục trên hàng địa chỉ, F7 tên theo giờ, sửa dấu `/` ở hộp Open. Chưa thử cập nhật thật trên máy khác.
+
 ## Cập nhật ngày 2026-12-23 (F7: thư mục mới tên theo giờ)
 
 - Commander mode: F7 (phím và nút trên thanh F3–F8) tạo thư mục tên `yyyymmdd_hhmm` (ví dụ `20261223_1138`; trùng thì `20261223_1138 (2)`), ô đổi tên mở sẵn và giữ nguyên chờ người dùng bấm Enter (Esc giữ tên giờ). Ô đổi tên luôn mở, kể cả khi tắt "đổi tên sau khi tạo". Ctrl+Shift+N và menu New vẫn là "New folder" như upstream. Trong archive, FTP, thiết bị: như upstream.
