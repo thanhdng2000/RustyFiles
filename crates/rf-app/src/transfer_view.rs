@@ -357,8 +357,8 @@ fn failure_text(v: &OpView) -> String {
 // ---------------------------------------------------------------------------------------------
 
 /// What the strip would show now (the window shows its status bar for it even on Home).
-pub(crate) fn strip_due(ops: &Entity<Ops>, cx: &App) -> bool {
-    let views = ops.read(cx).views();
+pub(crate) fn strip_due(ops: &Entity<Ops>, window: AnyWindowHandle, cx: &App) -> bool {
+    let views = ops.read(cx).views_for(window, &crate::workspace::browser_windows(cx));
     let briefs: Vec<xfer::Brief> = views.iter().map(|v| v.brief).collect();
     xfer::strip_pick(&briefs) != Strip::Nothing
 }
@@ -366,7 +366,7 @@ pub(crate) fn strip_due(ops: &Entity<Ops>, cx: &App) -> bool {
 /// The strip for the newest running operation (or a question, or an unseen failure), `avail`
 /// pixels wide: the middle of the status bar.
 pub(crate) fn strip(ops: &Entity<Ops>, p: &Palette, avail: f32, keyboard: &mut QuestionKeyboard, window: &mut Window, cx: &mut App) -> Option<AnyElement> {
-    let views = ops.read(cx).views();
+    let views = ops.read(cx).views_for(window.window_handle(), &crate::workspace::browser_windows(cx));
     let briefs: Vec<xfer::Brief> = views.iter().map(|v| v.brief).collect();
     let (v, others) = match xfer::strip_pick(&briefs) {
         Strip::Nothing => {
@@ -517,7 +517,7 @@ const CARD_W: f32 = 340.0;
 /// The cards at the bottom right corner of the content, `bottom` pixels above its lower edge
 /// (above the status bar). `None` when no card is due.
 pub(crate) fn cards(ops: &Entity<Ops>, p: &Palette, bottom: f32, keyboard: &mut QuestionKeyboard, window: &mut Window, cx: &mut App) -> Option<AnyElement> {
-    let views = ops.read(cx).views();
+    let views = ops.read(cx).views_for(window.window_handle(), &crate::workspace::browser_windows(cx));
     let stages: Vec<(u64, Stage)> = views.iter().map(|v| (v.id, v.stage)).collect();
     let stack = xfer::stack(&stages);
     // (fork, Commander mode: the question among the cards takes the keyboard)
@@ -626,7 +626,10 @@ fn card(ops: &Entity<Ops>, p: &Palette, v: &OpView, keyboard: &QuestionKeyboard,
             let own = v.action.clone().map(|(label, run)| text_button(("card-act", id), p, label, false, move |_, cx| run(cx)));
             shell
                 .child(title(L::CircleCheck, green, v.title.clone()))
-                .child(div().text_xs().text_color(p.text_secondary).child(t!("Tamamlandı")))
+                .child(div().text_xs().text_color(p.text_secondary).child(match v.took_ms {
+                    Some(ms) => crate::status_center::completed_in(ms),
+                    None => t!("Tamamlandı").to_string(),
+                }))
                 .child(h_flex().gap_2().items_center().children(open).children(undo).children(own).child(div().flex_1()).child(dismiss))
         }
         Stage::Result(Outcome::Cancelled) => shell
