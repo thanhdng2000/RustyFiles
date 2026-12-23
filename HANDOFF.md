@@ -2,6 +2,13 @@
 
 Quy tắc: sau mỗi thay đổi, tự cập nhật file này và CLAUDE.md. Mục mới nhất ở trên. Hành vi Commander mode và vị trí mã: `docs/custom-release.vi.md`.
 
+## Cập nhật ngày 2026-12-23 (Check for updates không thấy bản của fork; bản đang cài: `d5742486`)
+
+- Lỗi: About báo "rustyfiles is up to date" dù đã có `v1.3.3-commander.2`. Nguyên nhân: upstream thêm bộ lọc kênh cập nhật (`installer.rs` `ChannelSource`). Bản chạy có `CARGO_PKG_VERSION` = `1.3.3-beta.1` nên theo kênh Canary, mà Canary chỉ nhận bản `-beta`; `1.3.3-commander.N` bị loại.
+- Sửa: `commander::fork_release` (bản `-commander`) luôn được nhận ở mọi kênh, và luôn hỏi pre-release. Test `the_forks_releases_are_updates_on_every_channel`; test `commander` + `installer` 43/43 qua.
+- Máy đang chạy `1.3.3-commander.1` hoặc `.2` không tự lên được (chính bộ lọc chặn): cài tay `v1.3.3-commander.3` một lần bằng Setup.exe. Máy còn `1.3.0-commander.x` (mã cũ, không có bộ lọc) vẫn tự cập nhật.
+- Lần build đầu dừng với mã 127, log không có lỗi biên dịch; build lại thì qua (16 phút). Đã cài đè, SHA-256 bốn tệp khớp; sao lưu `%LOCALAPPDATA%\rustyfiles\backup-custom-20261223-135638`; đã mở lại app.
+
 ## Phát hành ngày 2026-12-23: `v1.3.3-commander.2`
 
 - Push `custom/commander-keyboard` (`e896809f`) và tag `v1.3.3-commander.2` lên `origin`. Release (pre-release) https://github.com/thanhdng2000/RustyFiles/releases/tag/v1.3.3-commander.2: Setup.exe, Portable.zip, nupkg x64 + ARM64, VirusTotal qua; ghi chú tiếng Việt đã gắn. Job Linux hỏng như lần trước (fork không phát hành Linux).
