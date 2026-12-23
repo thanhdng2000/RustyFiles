@@ -257,6 +257,11 @@ impl Workspace {
             }
         }))
         .on_action(cx.listener(|this, _: &ViewFile, _, cx| this.view_file(cx)))
+        .on_action(cx.listener(|this, _: &crate::commander::NewStampedFolder, window, cx| {
+            if this.picker.is_none() {
+                this.active_tab().clone().update(cx, |v, cx| v.create_stamped_folder(window, cx));
+            }
+        }))
         .on_action(cx.listener(|this, _: &MoveOrRename, window, cx| {
             if this.picker.is_none() {
                 if this.tabs[this.active].right.is_some() {
@@ -318,7 +323,7 @@ impl Workspace {
             ("F4", t!("Metin düzenleyici (F4)").trim_end_matches(" (F4)"), can_edit, Some(Box::new(EditFiles))),
             ("F5", t!("Kopyala"), has_selection && has_other_pane, Some(Box::new(CopyToOtherPane))),
             ("F6", if has_other_pane { t!("Diğer panele taşı") } else { t!("Yeniden adlandır") }, has_selection, Some(Box::new(MoveOrRename))),
-            ("F7", t!("Yeni klasör"), can_create, Some(Box::new(NewFolder))),
+            ("F7", t!("Yeni klasör"), can_create, Some(Box::new(crate::commander::NewStampedFolder))),
             ("F8", t!("Sil"), has_selection, Some(Box::new(DeleteItems))),
             ("Alt+F4", t!("Kapat"), true, None),
         ];

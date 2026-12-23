@@ -114,6 +114,49 @@ impl FolderView {
     }
 }
 
+impl FolderView {
+    /// F7: a new folder named for the minute it is made ("20261223_1138"; "20261223_1138 (2)" when that is taken), with its rename box
+    /// open and left so: the name is only a suggestion, Enter (or Esc) is the user's (the owner's request, 2026-12-23). Inside an
+    /// archive, on an FTP server or a device, New folder goes on as upstream's.
+    pub(crate) fn create_stamped_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let dir = self.current_dir().filter(|d| {
+            matches!(self.location(), Location::Path(_)) && crate::archive_view::split(d).is_none() && !rf_win::ftp::is_remote(d)
+        });
+        let Some(dir) = dir else {
+            self.create_new(true, window, cx);
+            return;
+        };
+        if self.shell_read_only(cx) {
+            return;
+        }
+        let name = stamp_name(chrono::Local::now().naive_local());
+        let task = cx.background_spawn(async move { rf_win::fileops::new_folder(&dir, &name) });
+        cx.spawn(async move |this, cx| match task.await {
+            Ok(path) => {
+                crate::undo::push(crate::undo::UndoOp::Created { path: path.clone() });
+                let name = path.file_name().map(|n| n.to_string_lossy().into_owned());
+                // (the rename box opens whatever "rename after creating" says: the stamp is a name to change)
+                let _ = this.update(cx, |v, cx| v.expect_new_item(name, true, cx));
+            }
+            Err(e) => {
+                log::warn!("new folder: {e}");
+                let text = format!("{}: {e}", t!("Yeni öğe oluşturulamadı"));
+                let _ = cx.update(|cx| {
+                    if let Some(w) = cx.active_window() {
+                        let _ = w.update(cx, |_, window, cx| crate::prompt::notice(t!("Yeni"), text, window, cx));
+                    }
+                });
+            }
+        })
+        .detach();
+    }
+}
+
+/// The F7 folder's name: the date and the minute, "yyyymmdd_hhmm".
+pub(super) fn stamp_name(t: chrono::NaiveDateTime) -> String {
+    t.format("%Y%m%d_%H%M").to_string()
+}
+
 /// The text the `[..]` row shows after "[..]": the folder's full path, as Windows writes it.
 pub(super) fn parent_row_path(loc: &Location) -> Option<String> {
     match loc {
@@ -133,5 +176,11 @@ mod parent_row_tests {
         let loc = Location::Path(std::path::PathBuf::from(r"F:\GMPIT Workspace\vtpms2010\GMPIT\DHNP\Deploy"));
         assert_eq!(parent_row_path(&loc).as_deref(), Some(r"F:\GMPIT Workspace\vtpms2010\GMPIT\DHNP\Deploy"));
         assert_eq!(parent_row_path(&Location::Home), None);
+    }
+
+    #[test]
+    fn f7_names_the_folder_for_the_minute() {
+        let t = chrono::NaiveDate::from_ymd_opt(2026, 12, 23).unwrap().and_hms_opt(9, 5, 59).unwrap();
+        assert_eq!(super::stamp_name(t), "20261223_0905");
     }
 }

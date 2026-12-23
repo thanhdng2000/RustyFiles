@@ -25,6 +25,8 @@ gpui_kit::actions!(
         ViewFile,
         /// F6: move to the other pane, or rename with a single pane.
         MoveOrRename,
+        /// F7: a new folder named for the minute it is made ("20261223_1138"), its name left open until Enter.
+        NewStampedFolder,
     ]
 );
 
@@ -136,7 +138,7 @@ pub(crate) fn bindings() -> Vec<KeyBinding> {
         KeyBinding::new("f3", ViewFile, f),
         KeyBinding::new("f5", CopyToOtherPane, f),
         KeyBinding::new("f6", MoveOrRename, f),
-        KeyBinding::new("f7", NewFolder, f),
+        KeyBinding::new("f7", NewStampedFolder, f),
         KeyBinding::new("f8", DeleteItems, f),
         KeyBinding::new("ctrl-f6", SwitchPane, f),
         KeyBinding::new("ctrl-f6", SwitchPane, side),
