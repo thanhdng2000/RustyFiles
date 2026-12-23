@@ -807,6 +807,10 @@ fn typed_shortcut(dir: Option<&Path>, text: &str) -> Option<PathBuf> {
 }
 
 fn resolve(dir: Option<&Path>, name: &str) -> Option<PathBuf> {
+    // (a path pasted with forward slashes, "F:/a/b.md": Windows' shell will not parse it into an item, so the app got nothing back
+    // and opened nothing, as after Cancel; it is written with backslashes, as the rest of the dialog's paths are)
+    let name = if cfg!(windows) { std::borrow::Cow::Owned(name.replace('/', "\\")) } else { std::borrow::Cow::Borrowed(name) };
+    let name: &str = &name;
     let p = Path::new(name);
     if p.is_absolute() {
         return Some(p.to_path_buf());
@@ -1499,6 +1503,12 @@ mod tests {
         assert_eq!(resolve(Some(Path::new(r"C:\a")), "b.txt"), Some(PathBuf::from(r"C:\a\b.txt")));
         assert_eq!(resolve(None, r"D:\x.txt"), Some(PathBuf::from(r"D:\x.txt")));
         assert_eq!(resolve(None, "x.txt"), None);
+        // a path pasted with forward slashes comes out with backslashes, whole or under the folder shown
+        #[cfg(windows)]
+        {
+            assert_eq!(resolve(None, "F:/PERS/a b/x.md"), Some(PathBuf::from(r"F:\PERS\a b\x.md")));
+            assert_eq!(resolve(Some(Path::new(r"C:\a")), "sub/b.txt"), Some(PathBuf::from(r"C:\a\sub\b.txt")));
+        }
     }
 
     #[test]

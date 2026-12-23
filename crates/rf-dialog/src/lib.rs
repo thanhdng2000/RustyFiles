@@ -111,6 +111,9 @@ mod com {
     /// system item (windows::Win32::System::SystemServices::SFGAO_FILESYSTEM), which print drivers check ("Microsoft Print to PDF" fell
     /// back to its own "Print to file" prompt with the bare ID list made below).
     fn item_for(path: &str) -> Result<IShellItem> {
+        // (SHCreateItemFromParsingName fails on forward slashes, E_INVALIDARG, and SHSimpleIDListFromPath gives no list: a path
+        // pasted as "F:/a/b.md" came back to the app as nothing picked, so it opened nothing)
+        let path = path.replace('/', "\\");
         let wide: Vec<u16> = path.encode_utf16().chain(std::iter::once(0)).collect();
         unsafe {
             if let Ok(i) = SHCreateItemFromParsingName::<_, _, IShellItem>(PCWSTR(wide.as_ptr()), None) {
