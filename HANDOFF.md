@@ -2,6 +2,16 @@
 
 Quy tắc: sau mỗi thay đổi, tự cập nhật file này và CLAUDE.md. Mục mới nhất ở trên. Hành vi Commander mode và vị trí mã: `docs/custom-release.vi.md`.
 
+## Cập nhật ngày 2026-12-23 (themes/ của fork chỉ còn 17 theme)
+
+- Theo yêu cầu "chỉ sử dụng các themes đang có ở local" rồi "commit nó lên repo của tôi": `themes/` của fork chỉ còn 17 theme, đặt phẳng theo id. Gồm 10 theme giống Windows nhất do tôi chọn bằng cách so màu với Windows 11 Explorer:
+  - Tối: `charcoal-theme--charcoal`, `charcoal-theme--charcoal-minimal`, `dark-pop-ui--soft-dark-pop-ui`, `base16--base16-material-darker`, `dark-pop-ui--dark-pop-ui`.
+  - Sáng: `vscode-2026-theme--vs-code-light-2026`, `vscode-classic-themes--light-2026-vs-code`, `vscode-light-modern--vscode-light-modern`, `vscode-classic-themes--light-modern-vs-code`, `air-theme--air-light`.
+  - Cùng 7 theme người dùng đặt vào: `1984-theme--1984-light`, ba `aquarium`, ba `ariake`.
+- Các theme gốc của upstream (15 theme của rustyfiles và `themes/zed/`) đã bị xóa khỏi fork, có chủ đích. `%APPDATA%\rustyfiles\themes` trên máy cũng có đúng 17 theme này.
+- Hệ quả: test `themes_market` đọc tệp theme trong repo sẽ hỏng; lần gộp upstream sau, xung đột sửa/xóa trong `themes/` thì giữ xóa.
+- Cách chọn theme giống Windows: chấm điểm bằng script `winlike.py` trong scratchpad (ΔE trung bình có trọng số: nền, thanh bên, vùng danh sách, thẻ, chữ, màu nhấn, viền). Các theme tên "Windows 10/95/NT" thực ra là bảng màu terminal, nền `#0C0C0C`.
+
 ## Cập nhật ngày 2026-12-23 (gộp upstream 1.3.4-beta.1; bản đang cài: `3af098ff`)
 
 - Gộp 392 commit (147 không phải merge) của `upstream/main` (`42d03281`, 1.3.4-beta.1) vào `custom/commander-keyboard` (commit merge `3af098ff`, nhánh tạm `merge/upstream-2026-12-23`). Chưa push, chưa phát hành.
