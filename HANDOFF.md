@@ -7,6 +7,7 @@ Quy tắc: sau mỗi thay đổi, tự cập nhật file này và CLAUDE.md. M�
 - Commander mode: F7 (phím và nút trên thanh F3–F8) tạo thư mục tên `yyyymmdd_hhmm` (ví dụ `20261223_1138`; trùng thì `20261223_1138 (2)`), ô đổi tên mở sẵn và giữ nguyên chờ người dùng bấm Enter (Esc giữ tên giờ). Ô đổi tên luôn mở, kể cả khi tắt "đổi tên sau khi tạo". Ctrl+Shift+N và menu New vẫn là "New folder" như upstream. Trong archive, FTP, thiết bị: như upstream.
 - Mã: action `commander::NewStampedFolder` (phím F7 và nút F7), xử lý ở `commander_workspace.rs` `commander_actions`, tạo ở `folder_view/commander.rs` `create_stamped_folder`, `stamp_name`. Test `f7_names_the_folder_for_the_minute`; test `commander` 22/22 qua.
 - Chưa thử trên cửa sổ thật (desktop ẩn không nhận phím).
+- Bản đang cài: `161f6ce8` (gồm cả sửa dấu `/` ở hộp Open). Build như CI, cargo exit 0; cài đè, SHA-256 bốn tệp khớp; sao lưu `%LOCALAPPDATA%\rustyfiles\backup-custom-20261223-120615`; đã mở lại app. DLL hộp thoại mới đã đăng ký (`dialog\1.3.3-beta.1-7f400-6b2b37b9`).
 
 ## Cập nhật ngày 2026-12-23 (hộp Open: đường dẫn dùng dấu `/`)
 
