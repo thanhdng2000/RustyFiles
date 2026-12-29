@@ -284,6 +284,7 @@ fn on_event(ev: Ev, cx: &mut App) {
             // (fork: the device's own folder in Commander mode, as `Listener::inbox_for` told the crate)
             let dest = crate::commander_ferry::inbox_or(&offer.from_id, inbox_of(cx.global::<Settings>()));
             cx.global_mut::<Ferry>().incoming.insert(offer.transfer, offer.from_name.clone());
+            crate::commander_ferry::note_sender(offer.transfer, &offer.from_id); // fork
             incoming_started(&offer, cx);
             track(cx, offer.transfer, format!("{}: {}", t!("Ferry ile alınıyor"), offer.from_name), Some(dest));
         }
@@ -293,6 +294,8 @@ fn on_event(ev: Ev, cx: &mut App) {
             }
         }
         Ev::Finished(transfer, result) => {
+            // fork: Commander mode turns a device's HEIC photos into JPG (`commander_ferry::finished`)
+            crate::commander_ferry::finished(transfer, result.ok, &result.paths, cx);
             let from = cx.global_mut::<Ferry>().incoming.remove(&transfer);
             if let Some(from) = from
                 && result.ok
@@ -445,6 +448,7 @@ fn answer(q: &Question, yes: bool, cx: &mut App) {
             let dest = crate::commander_ferry::inbox_or(&o.from_id, inbox_of(cx.global::<Settings>()));
             n.accept(o.id, dest.to_string_lossy().into_owned());
             cx.global_mut::<Ferry>().incoming.insert(o.transfer, o.from_name.clone());
+            crate::commander_ferry::note_sender(o.transfer, &o.from_id); // fork
             track(cx, o.transfer, format!("{}: {}", t!("Ferry ile alınıyor"), o.from_name), Some(dest));
         }
         Question::Offer(o) => n.reject(o.id),
