@@ -2,6 +2,14 @@
 
 Quy tắc: sau mỗi thay đổi, tự cập nhật file này và CLAUDE.md. Mục mới nhất ở trên. Hành vi Commander mode và vị trí mã: `docs/custom-release.vi.md`.
 
+## Cập nhật ngày 2026-12-29 (bỏ chức năng đổi HEIC → JPG của Ferry; chưa build, chưa cài)
+
+- Theo yêu cầu "bỏ luôn chức năng convert file trong setting": gỡ hai công tắc "Convert HEIC photos to JPG" và "Send the HEIC originals to the Recycle Bin" ở dưới thẻ thiết bị tin cậy, cùng toàn bộ mã đổi ảnh. Còn lại duy nhất dòng "Files from this device" (thư mục nhận riêng theo thiết bị).
+- Mã: xóa `rf-win/src/commander_heic.rs`. Hàm kiểm tra ổ có cắm không (`reachable`) chuyển sang `rf-win/src/commander_drives.rs`. Trong `commander_ferry.rs`, bỏ đoạn ghi nhớ thiết bị đang gửi, hàng đợi đổi ảnh và các hàm `finished` / `after_marking` / `converts` / `convert_arrived`. Gỡ các hook tương ứng trong `ferry.rs` (giờ chỉ còn 4 chỗ khác upstream). Bỏ `heic_to_jpg`, `delete_heic` khỏi `CommanderFerryDevice`; file settings cũ còn hai khóa này vẫn đọc được, vì serde bỏ qua khóa lạ. Xóa 4 câu chữ trong `i18n_en.rs`.
+- Trước đó đã thử gắn bộ giải mã `heifer` dưới dạng DLL riêng (`rustyfiles_heic.dll`, nạp khi cần, gỡ sau mỗi ảnh). Nó giải mã được ảnh thật của người dùng mà không cần HEVC, nhưng người dùng yêu cầu dừng, nên đã gỡ sạch và không commit gì.
+- Test: `commander_ferry` 6/6, `commander_drives` 1/1, settings 300/300.
+- Chưa build release, chưa cài, chưa chạy giao diện thật để xem.
+
 ## Phát hành ngày 2026-12-29: `v1.3.5-commander.1` và `v1.3.5-commander.2`
 
 - `v1.3.5-commander.1` (tag ở `37457af4`, bản gộp upstream 1.3.5) và `v1.3.5-commander.2` (tag ở `c0e8115a`, thêm Ferry theo thiết bị). Cả hai là pre-release, có Setup.exe, Portable.zip, nupkg x64 + ARM64, VirusTotal qua, ghi chú tiếng Việt đã gắn. Job Linux hỏng như mọi lần.

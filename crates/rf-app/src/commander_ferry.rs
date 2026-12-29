@@ -1,6 +1,6 @@
-//! Fork custom, Commander mode: a received-files folder of its own for each trusted Ferry device, and its HEIC photos turned into
-//! JPG on arrival (docs/superpowers/specs/2026-12-29-commander-ferry-device-inbox-design.md). With the mode off nothing here
-//! answers and Ferry is upstream's.
+//! Fork custom, Commander mode: a received-files folder of its own for each trusted Ferry device
+//! (docs/superpowers/specs/2026-12-29-commander-ferry-device-inbox-design.md; its HEIC to JPG part was taken out at the owner's
+//! request on 2026-12-29). With the mode off nothing here answers and Ferry is upstream's.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -32,7 +32,7 @@ pub(crate) fn inbox_for(id: &str) -> Option<PathBuf> {
         return None;
     }
     // (the drive list, not the disk: a sleeping network drive must not hold Ferry's threads or the window)
-    if rf_win::commander_heic::reachable_now(&dir) {
+    if rf_win::commander_drives::reachable_now(&dir) {
         Some(dir)
     } else {
         log::warn!("ferry: {} is not reachable; the shared folder takes this device's files", dir.display());
@@ -45,83 +45,12 @@ pub(crate) fn inbox_or(id: &str, shared: PathBuf) -> PathBuf {
     inbox_for(id).unwrap_or(shared)
 }
 
-/// Which device each running transfer comes from: `Ferry`'s own record keeps the name only.
-static SENDERS: Mutex<BTreeMap<u64, String>> = Mutex::new(BTreeMap::new());
-
-/// A transfer from device `id` began (asked or taken without asking).
-pub(crate) fn note_sender(transfer: u64, id: &str) {
-    SENDERS.lock().unwrap_or_else(|e| e.into_inner()).insert(transfer, id.to_string());
-}
-
-fn take_sender(transfer: u64) -> Option<String> {
-    SENDERS.lock().unwrap_or_else(|e| e.into_inner()).remove(&transfer)
-}
-
-/// The conversions due once a transfer's arrival is marked: its paths and whether the originals go to the Recycle Bin.
-static PENDING: Mutex<BTreeMap<u64, (Vec<PathBuf>, bool)>> = Mutex::new(BTreeMap::new());
-
-/// A transfer ended: when it arrived whole from a device with "Convert HEIC to JPG" on, its conversion waits for the arrival's
-/// marking (`after_marking`), so the Mark of the Web is written before an original moves and the JPGs get it too.
-pub(crate) fn finished(transfer: u64, ok: bool, paths: &[String]) {
-    let Some(id) = take_sender(transfer) else { return };
-    let Some(dev) = device(&id).filter(|d| d.heic_to_jpg && ok) else { return };
-    let paths: Vec<PathBuf> = paths.iter().map(PathBuf::from).collect();
-    PENDING.lock().unwrap_or_else(|e| e.into_inner()).insert(transfer, (paths, dev.delete_heic));
-}
-
-fn take_pending(transfer: u64) -> Option<(Vec<PathBuf>, bool)> {
-    PENDING.lock().unwrap_or_else(|e| e.into_inner()).remove(&transfer)
-}
-
-/// Whether `transfer`'s photos are about to be converted (the arrival toast then opens their folder, not a file that moves).
-pub(crate) fn converts(transfer: u64) -> bool {
-    PENDING.lock().unwrap_or_else(|e| e.into_inner()).contains_key(&transfer)
-}
-
-/// On the arrival's own marking thread, once it marked what came: the conversion of `transfer`, if one is due, and the Mark of
-/// the Web (`referrer`) on the JPGs it made. Blocks.
-pub(crate) fn after_marking(transfer: u64, referrer: &str) {
-    let Some((paths, delete)) = take_pending(transfer) else { return };
-    for jpg in convert_arrived(&paths, delete) {
-        if let Err(e) = rf_win::fileinfo::mark_downloaded(&jpg, referrer) {
-            log::info!("ferry: cannot mark {}: {e}", jpg.display());
-        }
-    }
-}
-
-/// Turns every HEIC photo among `paths` (folders too) into a JPG beside it; each original that got its JPG goes to a `HEIC`
-/// folder beside it, or with `delete` to the Recycle Bin. One that cannot be read (no HEVC codec on this PC) is left as it is.
-/// Gives the JPGs made. Blocks.
-pub(crate) fn convert_arrived(paths: &[PathBuf], delete: bool) -> Vec<PathBuf> {
-    let mut made = Vec::new();
-    let mut binned = Vec::new();
-    for heic in rf_win::commander_heic::heic_files(paths) {
-        match rf_win::commander_heic::to_jpg(&heic) {
-            Ok(jpg) => {
-                made.push(jpg);
-                if delete {
-                    binned.push(heic);
-                } else if let Err(e) = rf_win::commander_heic::put_aside(&heic) {
-                    log::warn!("ferry: {} stays beside its JPG: {e:#}", heic.display());
-                }
-            }
-            Err(e) => log::warn!("ferry: {} was not turned into a JPG (is the HEVC codec installed?): {e:#}", heic.display()),
-        }
-    }
-    if !binned.is_empty()
-        && let Err(e) = rf_win::fileops::delete(&binned, false)
-    {
-        log::warn!("ferry: the converted HEIC photos could not go to the Recycle Bin: {e:#}");
-    }
-    made
-}
-
 /// `map` without device `id`. Pure.
 fn without(map: &BTreeMap<String, CommanderFerryDevice>, id: &str) -> BTreeMap<String, CommanderFerryDevice> {
     map.iter().filter(|(k, _)| k.as_str() != id).map(|(k, v)| (k.clone(), v.clone())).collect()
 }
 
-/// Forget on a trusted device: its own folder and HEIC choices go with it.
+/// Forget on a trusted device: its own folder goes with it.
 pub(crate) fn forget(id: &str, cx: &mut gpui::App) {
     let id = id.to_string();
     if cx.global::<Settings>().commander_ferry_devices.contains_key(&id) {
@@ -141,10 +70,9 @@ fn edit(id: &str, cx: &mut gpui::App, change: impl FnOnce(&mut CommanderFerryDev
     });
 }
 
-/// The rows under a trusted device's card on Ferry's page, with Commander mode on: its folder, "Convert HEIC photos to JPG" and,
-/// with that on, where the originals go.
+/// The row under a trusted device's card on Ferry's page, with Commander mode on: its folder.
 pub(crate) fn device_rows(peer_id: &str, shared_inbox: &Path, p: &crate::theme::Palette, cx: &gpui::App) -> Vec<gpui::AnyElement> {
-    use crate::settings_view::{button, card, switch};
+    use crate::settings_view::{button, card};
     use crate::t;
     use gpui::{IntoElement, ParentElement, Styled};
     use rf_ui::{IconName as L, h_flex};
@@ -189,29 +117,6 @@ pub(crate) fn device_rows(peer_id: &str, shared_inbox: &Path, p: &crate::theme::
             .child(button(key("pick"), p, t!("Değiştir…"), pick))
             .into_any_element(),
     ));
-    let on = dev.heic_to_jpg;
-    let toggle = {
-        let id = id.clone();
-        move |_: &mut gpui::Window, cx: &mut gpui::App| edit(&id, cx, move |d| d.heic_to_jpg = !on)
-    };
-    rows.push(card(
-        p,
-        L::Image,
-        t!("HEIC fotoğrafları JPG'ye çevir"),
-        Some(t!("Kalite 95; çekim tarihi ve konum korunur. Windows'ta HEIF ve HEVC uzantıları yüklü olmalı.")),
-        switch(key("heic"), p, on, toggle),
-    ));
-    if on {
-        let delete = dev.delete_heic;
-        let toggle = move |_: &mut gpui::Window, cx: &mut gpui::App| edit(&id, cx, move |d| d.delete_heic = !delete);
-        rows.push(card(
-            p,
-            L::Trash,
-            t!("HEIC asıllarını Geri Dönüşüm Kutusu'na gönder"),
-            Some(t!("Kapalıyken asıllar JPG'nin yanındaki HEIC klasörüne taşınır.")),
-            switch(key("delete"), p, delete, toggle),
-        ));
-    }
     rows
 }
 
@@ -225,7 +130,7 @@ mod tests {
     fn settings(on: bool, id: &str, inbox: &str) -> Settings {
         let mut s = Settings::default();
         s.commander_mode = on;
-        s.commander_ferry_devices.insert(id.into(), CommanderFerryDevice { inbox: inbox.into(), ..Default::default() });
+        s.commander_ferry_devices.insert(id.into(), CommanderFerryDevice { inbox: inbox.into() });
         s
     }
 
@@ -265,58 +170,10 @@ mod tests {
         assert_eq!(inbox_or("dev-unknown", PathBuf::from("F:\\Shared")), PathBuf::from("F:\\Shared"));
     }
 
-    fn temp(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("rf-commander-ferry-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        dir
-    }
-
-    /// Kept: the JPG beside, the original in the HEIC folder; a file that cannot be read stays where it landed.
-    #[test]
-    fn arrived_heic_files_become_jpg_and_the_originals_go_aside() {
-        let dir = temp("arrive");
-        std::fs::create_dir_all(dir.join("album")).unwrap();
-        let sample = Path::new(env!("CARGO_MANIFEST_DIR")).join("../rf-win/tests/data/look/rot6.jpg");
-        std::fs::copy(&sample, dir.join("album").join("IMG_1.heic")).unwrap();
-        std::fs::write(dir.join("broken.heic"), b"not a picture").unwrap();
-        let made = convert_arrived(&[dir.join("album"), dir.join("broken.heic")], false);
-        assert_eq!(made, vec![dir.join("album").join("IMG_1.jpg")]);
-        assert!(dir.join("album").join("HEIC").join("IMG_1.heic").exists());
-        assert!(!dir.join("album").join("IMG_1.heic").exists());
-        assert!(dir.join("broken.heic").exists(), "an unreadable photo is left as it is");
-        assert!(!dir.join("HEIC").exists());
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn a_transfer_remembers_its_sender_until_it_ends() {
-        note_sender(77, "dev-f");
-        assert_eq!(take_sender(77).as_deref(), Some("dev-f"));
-        assert_eq!(take_sender(77), None);
-    }
-
-    /// The conversion waits for the arrival's marking (it runs after it, on that thread): a failed transfer leaves nothing behind.
-    #[test]
-    fn a_finished_transfer_hands_its_conversion_to_the_marking() {
-        let _g = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
-        let mut s = settings(true, "dev-g", "");
-        s.commander_ferry_devices.get_mut("dev-g").unwrap().heic_to_jpg = true;
-        sync(&s);
-        note_sender(91, "dev-g");
-        finished(91, true, &["F:\\x.heic".to_string()]);
-        assert_eq!(take_pending(91), Some((vec![PathBuf::from("F:\\x.heic")], false)));
-        note_sender(92, "dev-g");
-        finished(92, false, &["F:\\y.heic".to_string()]);
-        assert_eq!(take_pending(92), None);
-        assert_eq!(take_sender(92), None);
-        assert!(converts(93) == false);
-    }
-
     #[test]
     fn forget_drops_the_device() {
         let mut map = BTreeMap::new();
-        map.insert("a".to_string(), CommanderFerryDevice { inbox: "F:\\A".into(), ..Default::default() });
+        map.insert("a".to_string(), CommanderFerryDevice { inbox: "F:\\A".into() });
         map.insert("b".to_string(), CommanderFerryDevice::default());
         let left = without(&map, "a");
         assert_eq!(left.keys().collect::<Vec<_>>(), vec!["b"]);

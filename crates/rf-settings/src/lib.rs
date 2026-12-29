@@ -1306,10 +1306,6 @@ pub enum DialogPlacement {
 pub struct CommanderFerryDevice {
     /// Where its files land; empty: the shared `ferry_inbox`.
     pub inbox: String,
-    /// Its HEIC / HEIF photos are turned into JPG once they arrived.
-    pub heic_to_jpg: bool,
-    /// After a JPG was made, the HEIC goes to the Recycle Bin instead of a `HEIC` folder beside it.
-    pub delete_heic: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1732,7 +1728,7 @@ pub struct Settings {
     pub reuse_window_on_launch: bool,
     /// Commander mode (fork custom): the two-pane keyboard workflow of `commander.rs`. Off: everything behaves as upstream.
     pub commander_mode: bool,
-    /// Fork custom, Commander mode: each trusted Ferry device's own received-files folder and HEIC choices, by its device id
+    /// Fork custom, Commander mode: each trusted Ferry device's own received-files folder, by its device id
     /// (`commander_ferry.rs`). Empty by default: every device uses `ferry_inbox`.
     pub commander_ferry_devices: std::collections::BTreeMap<String, CommanderFerryDevice>,
     /// A saved session opened from the tab menu takes the place of this window's tabs (they can be reopened, Ctrl+Shift+T) instead of
