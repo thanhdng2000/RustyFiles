@@ -396,7 +396,7 @@ impl Workspace {
                 .items_center()
                 .rounded(theme::RADIUS_SM)
                 .text_color(if enabled { p.text } else { p.text_tertiary })
-                .tooltip(move |w, cx| gpui_kit::component::tooltip::Tooltip::new(crate::i18n::t(tip)).build(w, cx))
+                .tooltip(move |_, cx| rf_ui::tooltip::label(crate::i18n::t(tip), cx))
                 .child(icon(picture))
                 .child(div().text_color(p.text_secondary).child(icon(L::ChevronDown)))
                 .when(enabled, |d| {

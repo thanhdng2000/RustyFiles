@@ -13,7 +13,7 @@
 use std::borrow::Cow;
 use std::sync::{Arc, OnceLock};
 
-use gpui_kit::{AssetSource, Context, Pixels, RenderImage, SharedString, Window, px};
+use gpui::{AssetSource, Context, Pixels, RenderImage, SharedString, Window, px};
 use rf_core::Location;
 
 use crate::commander::enabled;
@@ -28,17 +28,17 @@ pub fn windows_icons(own_switch: bool) -> bool {
 pub struct Assets;
 
 impl AssetSource for Assets {
-    fn load(&self, path: &str) -> gpui_kit::Result<Option<Cow<'static, [u8]>>> {
+    fn load(&self, path: &str) -> gpui::Result<Option<Cow<'static, [u8]>>> {
         if enabled()
             && let Some(svg) = windows_svg(path)
         {
             return Ok(Some(Cow::Owned(svg)));
         }
-        gpui_kit::assets::AllAssets.load(path)
+        rf_ui::IconAssets.load(path)
     }
 
-    fn list(&self, path: &str) -> gpui_kit::Result<Vec<SharedString>> {
-        gpui_kit::assets::AllAssets.list(path)
+    fn list(&self, path: &str) -> gpui::Result<Vec<SharedString>> {
+        rf_ui::IconAssets.list(path)
     }
 }
 
@@ -66,7 +66,7 @@ fn glyph(name: &str) -> Option<char> {
         "arrow-up-to-line" | "upload" => 0xE898,
         "at-sign" => 0xE910,
         "badge-check" => 0xEB95,
-        "ban" | "circle-slash" => 0xE733,
+        "circle-slash" => 0xE733,
         "battery" => 0xE850,
         "battery-charging" => 0xEA93,
         "battery-full" => 0xE83F,
@@ -88,7 +88,7 @@ fn glyph(name: &str) -> Option<char> {
         "circle-check" => 0xE930,
         "circle-x" => 0xEA39,
         "clock" => 0xE823,
-        "close" | "x" => 0xE711,
+        "x" => 0xE711,
         "cloud" => 0xE753,
         "cloud-download" => 0xEBD3,
         "code" | "file-code" => 0xE943,
@@ -100,7 +100,6 @@ fn glyph(name: &str) -> Option<char> {
         "crosshair" => 0xF272,
         "disc-3" => 0xE958,
         "eject" => 0xF847,
-        "ellipsis-vertical" => 0xE712,
         "eraser" => 0xE75C,
         "ethernet-port" => 0xE839,
         "external-link" | "square-arrow-out-up-right" => 0xE8A7,
@@ -285,7 +284,7 @@ mod tests {
         assert!(names.len() > 150);
         for name in names {
             assert!(glyph(name).is_some());
-            assert!(gpui_kit::assets::AllAssets.load(&format!("icons/{name}.svg")).is_ok_and(|s| s.is_some()), "no icon named {name}");
+            assert!(rf_ui::IconAssets.load(&format!("icons/{name}.svg")).is_ok_and(|s| s.is_some()), "no icon named {name}");
         }
     }
 
@@ -308,7 +307,7 @@ mod tests {
     #[test]
     fn with_the_mode_off_the_apps_own_icons_come() {
         let ours = Assets.load("icons/search.svg").unwrap().unwrap();
-        assert_eq!(ours, gpui_kit::assets::AllAssets.load("icons/search.svg").unwrap().unwrap());
+        assert_eq!(ours, rf_ui::IconAssets.load("icons/search.svg").unwrap().unwrap());
         assert!(font().is_none());
         assert!(windows_icons(true) && !windows_icons(false));
     }

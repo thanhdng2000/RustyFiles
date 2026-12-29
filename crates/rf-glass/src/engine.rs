@@ -48,7 +48,7 @@ use windows::Win32::Graphics::Dxgi::{
     CreateDXGIFactory1, DXGI_PRESENT, DXGI_SCALING_STRETCH, DXGI_SWAP_CHAIN_DESC1, DXGI_SWAP_CHAIN_FLAG, DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL,
     DXGI_USAGE_RENDER_TARGET_OUTPUT, IDXGIDevice, IDXGIDevice3, IDXGIFactory2, IDXGISwapChain1,
 };
-use windows::Win32::Graphics::Gdi::{ClientToScreen, EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow};
+use windows::Win32::Graphics::Gdi::{ClientToScreen, EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTOPRIMARY, MONITORINFO, MonitorFromPoint, MonitorFromWindow};
 use windows::Win32::System::StationsAndDesktops::{
     CloseDesktop, DESKTOP_CONTROL_FLAGS, DESKTOP_READOBJECTS, GetUserObjectInformationW, OpenInputDesktop, UOI_NAME,
 };
@@ -59,7 +59,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::{BOOL, Interface};
 
-use super::capture::{Dirty, MonError, Monitor, Pumped, is_device_lost, locate};
+use super::capture::{Dirty, MonError, Monitor, Pumped, is_device_lost, locate, same_adapter};
 use super::cover;
 use super::crossproc::{self, Foreign};
 use super::geom::Rc;
@@ -103,6 +103,8 @@ const INSTANT_FLUSHES_BEFORE_WAIT: u32 = 3;
 /// How long a monitor's capture session is kept after the last glass that needed it stopped being seen (hidden, minimised, covered):
 /// a window that comes back within this time (an Alt+Tab, a minimise and restore) finds the session as it was.
 const SESSION_GRACE: Duration = Duration::from_secs(5);
+/// How long a device made ahead of a window (`Cmd::Warm`) waits for that window before it is let go.
+const WARM_FOR: Duration = Duration::from_secs(3);
 /// How often the z order is walked to see whether a glass window is covered, while no glass is covered (a window is then only
 /// noticed to go under others: that costs nothing but the work it could have saved) / while some glass is covered (it may come into
 /// view any moment: the window that covered it was closed, minimised or moved, and nothing tells the engine). A change of the
@@ -189,6 +191,11 @@ struct Gfx {
     factory: IDXGIFactory2,
     dcomp: IDCompositionDevice,
     luid: LUID,
+}
+
+/// Whether the monitor hangs on the graphics adapter `luid`. An adapter that cannot be told is taken as another one.
+fn on_adapter_of(hmon: isize, luid: LUID) -> bool {
+    unsafe { locate(hmon) }.ok().and_then(|l| unsafe { l.adapter.GetDesc1() }.ok()).is_some_and(|d| same_adapter(d.AdapterLuid, luid))
 }
 
 impl Gfx {
@@ -321,6 +328,19 @@ impl Target {
     }
 }
 
+/// How long no new picture of the screen is taken after one of our windows was maximized or restored.
+///
+/// WHY: the window manager plays that change with a picture of the window as it was, and that picture is in the capture although the
+/// window itself is left out of it. The glass then read its own last frame and drew it again, darker every time: about 300 ms of flashes
+/// into black and red (measured 2026-12-29 with a recording of the window; the same change without glass is one step). So the glass
+/// takes its new size from the picture of the screen from before the change, and looks at the screen again when the change is over.
+const ZOOM_HOLD: Duration = Duration::from_millis(350);
+
+/// Whether a change from `before` to `now` is one the window manager plays with a picture of the window.
+fn zoom_flipped(before: Option<WinGeo>, now: WinGeo) -> bool {
+    before.is_some_and(|b| b.maximized != now.maximized)
+}
+
 /// Where a window is and what it needs, as measured in one turn.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct WinGeo {
@@ -393,7 +413,7 @@ const CLOAKED_BY_APP: u32 = 1;
 
 /// Whether a window whose `DWMWA_CLOAKED` is `value` is off the screen for the glass. A window opening with the glass
 /// (`set_opening`) is cloaked by its own app until the glass has drawn: that cloak alone does not count. Pure.
-fn counts_as_cloaked(value: u32, opening: bool) -> bool {
+pub(crate) fn counts_as_cloaked(value: u32, opening: bool) -> bool {
     if opening { value & !CLOAKED_BY_APP != 0 } else { value != 0 }
 }
 
@@ -448,15 +468,30 @@ unsafe fn measure(hwnd: isize, dwm: &mut BTreeMap<isize, DwmFacts>, now: Instant
     };
     let hmon = MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST);
     let mut mi = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
-    let covers = GetMonitorInfoW(hmon, &mut mi).as_bool()
+    let known = GetMonitorInfoW(hmon, &mut mi).as_bool();
+    let covers = known
         && origin.x <= mi.rcMonitor.left
         && origin.y <= mi.rcMonitor.top
         && origin.x + w as i32 >= mi.rcMonitor.right
         && origin.y + ht as i32 >= mi.rcMonitor.bottom;
-    let also = monitors_also(RECT { left: origin.x, top: origin.y, right: origin.x + w as i32, bottom: origin.y + ht as i32 }, hmon.0 as isize);
+    let rc = RECT { left: origin.x, top: origin.y, right: origin.x + w as i32, bottom: origin.y + ht as i32 };
+    let also = monitors_also(rc, hmon.0 as isize);
+    // Off every monitor (an island parked past the virtual screen's edge for a full-screen program, issue 3200): nobody sees this
+    // glass, so it is not drawn and does not keep a capture session open. MonitorFromWindow's nearest monitor must not count it.
+    let on_main = known && origin.x < mi.rcMonitor.right && rc.right > mi.rcMonitor.left && origin.y < mi.rcMonitor.bottom && rc.bottom > mi.rcMonitor.top;
+    if !on_main && also == [0, 0] {
+        // (a window just past the edge is about to slide in, and its glass has to be there with its first row)
+        let near = RECT { left: rc.left - EDGE_ROOM, top: rc.top - EDGE_ROOM, right: rc.right + EDGE_ROOM, bottom: rc.bottom + EDGE_ROOM };
+        if monitors_also(near, 0) == [0, 0] {
+            return Seen::Hidden;
+        }
+    }
     let maximized = IsZoomed(h).as_bool();
     Seen::Shown(WinGeo { x: origin.x, y: origin.y, w, h: ht, dpi, square: covers || maximized, maximized, round: facts.round, hmon: hmon.0 as isize, also })
 }
+
+/// How near to a monitor a window off the screen still has its glass drawn, in px. (The Dock parks its islands 64 px away.)
+const EDGE_ROOM: i32 = 32;
 
 /// The monitors other than `main` that `r` (screen px) lies on, two at most.
 unsafe fn monitors_also(r: RECT, main: isize) -> [isize; 2] {
@@ -602,6 +637,8 @@ struct Win {
     /// The glass is only this rectangle of the window (device px from its top left corner), see `GlassOptions::shape`.
     shape: Option<[f32; 4]>,
     shadow: Option<Shadow>,
+    /// Notch ears, see `GlassOptions::notch_ear`.
+    notch_ear: Option<[f32; 2]>,
     effects: super::GlassEffects,
     /// When the shape last changed: while that is recent the engine does not wait long for a frame (`Engine::frame_wait_ms`).
     shape_changed: Option<Instant>,
@@ -646,6 +683,7 @@ impl Win {
             cut_corners: opts.cut_corners,
             shape: opts.shape,
             shadow: opts.shadow,
+            notch_ear: opts.notch_ear,
             effects: super::GlassEffects::default(),
             shape_changed: None,
             visible: false,
@@ -723,7 +761,7 @@ impl Win {
     /// worth it right now: the shape of a covered window moved (it may be in view now), or the glass was nothing at all (an island
     /// attached with an empty shape, which is never "covered") and now has an area.
     fn set_options(&mut self, opts: GlassOptions) -> bool {
-        let before = GlassOptions { dark: self.dark, radius_px: self.radius_px, cut_corners: self.cut_corners, shape: self.shape, shadow: self.shadow };
+        let before = GlassOptions { dark: self.dark, radius_px: self.radius_px, cut_corners: self.cut_corners, shape: self.shape, shadow: self.shadow, notch_ear: self.notch_ear };
         if before == opts {
             return false;
         }
@@ -738,11 +776,12 @@ impl Win {
         self.dark = opts.dark;
         self.radius_px = opts.radius_px;
         self.cut_corners = opts.cut_corners;
-        if before.shape != opts.shape || before.shadow != opts.shadow {
+        if before.shape != opts.shape || before.shadow != opts.shadow || before.notch_ear != opts.notch_ear {
             self.shape_changed = Some(Instant::now());
         }
         self.shape = opts.shape;
         self.shadow = opts.shadow;
+        self.notch_ear = opts.notch_ear;
         if cheap {
             // Only the shape or the shadow moved: the backdrop under the window is the one the region holds, so one draw with another
             // constant is all it takes (no copy of the screen, no pyramid, no read back). This is what an animation of the shape costs.
@@ -772,6 +811,16 @@ impl Win {
     /// (`geometry_changed`).
     fn draw_due(&self, now: Instant, gap: Duration) -> bool {
         self.shape_moving(now) || rest::draw_due(self.care, self.stale, self.last_draw.map(|t| now.saturating_duration_since(t)), gap)
+    }
+
+    /// Whether a lens is on its way while the window has to wait for its new backdrop (`held`: by its own rate, or because the capture
+    /// has no picture at the moment). Then the lens is drawn on the backdrop of the last draw, and the new one stays owed.
+    ///
+    /// WHY: the Alt+Tab panel is opened by the keyboard hook and is never in front, so with anything changing behind it its draws were
+    /// held to `BEHIND_FPS`, the lens with them: it slid at the display's rate and stood still for up to 50 ms several times a slide
+    /// (the owner, 2026-12-27; `examples/lens_pace.rs` in rf-win measures it).
+    fn lens_on_old_backdrop(&self, held: bool) -> bool {
+        held && self.lenses.animating() && self.presented.is_some()
     }
 
     /// Something behind the glass or about the glass itself changed: draw again, from a new backdrop.
@@ -805,7 +854,7 @@ fn glass_on_screen(geo: &WinGeo, shape: Option<[f32; 4]>) -> Option<Rc> {
     if geo.w == 0 || geo.h == 0 || shape_is_empty(shape) {
         return None;
     }
-    let [x, y, gw, gh] = Geometry { w: geo.w, h: geo.h, origin: (0, 0), scale: 1.0, radius_px: 0.0, cut_corners: false, shape, shadow: None }.glass_rect();
+    let [x, y, gw, gh] = Geometry { w: geo.w, h: geo.h, origin: (0, 0), scale: 1.0, radius_px: 0.0, cut_corners: false, shape, shadow: None, notch_ear: None }.glass_rect();
     let r = Rc::new(geo.x + x.floor() as i32, geo.y + y.floor() as i32, geo.x + (x + gw).ceil() as i32, geo.y + (y + gh).ceil() as i32);
     (!r.is_empty()).then_some(r)
 }
@@ -869,6 +918,7 @@ unsafe fn draw(gfx: &Gfx, mon: &Monitor, others: &[&Monitor], w: &mut Win) -> Re
         cut_corners: w.cut_corners,
         shape: w.shape,
         shadow: w.shadow,
+        notch_ear: w.notch_ear,
     };
     // the corner radius is the glass's own: a shape's is kept inside the shape, not inside the window that holds it
     let [_, _, glass_w, glass_h] = g.glass_rect();
@@ -1033,6 +1083,8 @@ struct Engine {
     last_device_check: Instant,
     /// The last time anything happened that the glass has to follow.
     last_activity: Instant,
+    /// Until when no picture of the screen is taken because a window is being maximized or restored (`ZOOM_HOLD`).
+    zoom_hold: Option<Instant>,
     /// How the windows are kept out of the capture. Chosen when the device is made (the first visible window), `Off` until then and again
     /// when the engine goes idle.
     mode: CaptureMode,
@@ -1082,6 +1134,10 @@ struct Engine {
     /// Whether the input desktop was the user's ordinary one ("Default") at the last look, and when. Cached: the check opens the
     /// desktop, and the loop may come back every few milliseconds while it waits.
     input_desktop: Option<(Instant, bool)>,
+    /// The device was made ahead of a window that has not come yet, and is let go at this moment.
+    warm_until: Option<Instant>,
+    /// The device was made before the window's monitor was known: whether it is on that monitor's adapter is still to be checked.
+    warm_unchecked: bool,
     /// A wait for the user's desktop has been logged and has not ended yet (the log line is written once per wait, not per turn).
     input_desktop_waiting: bool,
     /// Cross-process snip reveal watcher active only in `CaptureMode::Affinity`.
@@ -1139,6 +1195,7 @@ impl Engine {
             stats_on: false,
             last_device_check: Instant::now(),
             last_activity: Instant::now(),
+            zoom_hold: None,
             mode: CaptureMode::Off,
             excl: Exclusion::default(),
             foreign: Foreign::default(),
@@ -1163,6 +1220,8 @@ impl Engine {
             throttle: None,
             session_retry: None,
             input_desktop: None,
+            warm_until: None,
+            warm_unchecked: false,
             input_desktop_waiting: false,
             reveal: None,
             reveal_until: None,
@@ -1177,7 +1236,9 @@ impl Engine {
             self.dwm.remove(hwnd);
         }
         match c {
+            Cmd::Warm => self.warm(),
             Cmd::Attach { hwnd, opts } => {
+                self.warm_until = None;
                 // the foreground window is watched by an event from the first glass on (see `watch.rs`)
                 watch::start();
                 self.cover_due = true;
@@ -1227,6 +1288,7 @@ impl Engine {
                     w.restale();
                     w.presented = None;
                     self.cover_due = true;
+                    self.exclude_again(hwnd);
                 }
             }
             Cmd::LookChanged => {
@@ -1457,6 +1519,20 @@ impl Engine {
         true
     }
 
+    /// Makes the device ahead of a window that is about to open (`super::warm`), on the first screen's adapter: where the window will be
+    /// is not known yet, `sync_monitors` checks it. A failure is not told: the window's own attempt says what is wrong.
+    fn warm(&mut self) {
+        if !self.wins.is_empty() {
+            return;
+        }
+        self.warm_until = Some(Instant::now() + WARM_FOR);
+        if self.gfx.is_none() {
+            let hmon = unsafe { MonitorFromPoint(POINT::default(), MONITOR_DEFAULTTOPRIMARY) }.0 as isize;
+            self.gfx = unsafe { Gfx::new(hmon) }.ok();
+            self.warm_unchecked = self.gfx.is_some();
+        }
+    }
+
     /// Waits for a command for at most `t`. False when the channel is closed.
     fn wait_command(&mut self, t: Duration) -> bool {
         match self.rx.recv_timeout(t) {
@@ -1471,11 +1547,19 @@ impl Engine {
     fn step(&mut self) -> bool {
         self.turns.turns += 1;
         if self.wins.is_empty() {
-            // Nothing attached: no device, no capture, and nothing to do until a command arrives.
-            self.release_gfx();
-            match self.rx.recv() {
-                Ok(c) => self.command(c),
-                Err(_) => return false,
+            // Nothing attached: no device, no capture, and nothing to do until a command arrives. (A device made ahead for a window
+            // that is about to open waits for it a few seconds.)
+            if let Some(left) = self.warm_until.map(|t| t.saturating_duration_since(Instant::now())).filter(|t| !t.is_zero()) {
+                if !self.wait_command(left) {
+                    return false;
+                }
+            } else {
+                self.warm_until = None;
+                self.release_gfx();
+                match self.rx.recv() {
+                    Ok(c) => self.command(c),
+                    Err(_) => return false,
+                }
             }
         } else if !self.wins.values().any(|w| w.active()) {
             // Nobody can see any glass. A window that is only covered is looked at often (it may come into view any moment); one that
@@ -1557,6 +1641,7 @@ impl Engine {
     /// Looks at every window: gone ones are dropped, the others get their geometry and are marked dirty when it changed.
     fn measure_all(&mut self) {
         let mut moved = false;
+        let mut back: Vec<isize> = Vec::new();
         let keys: Vec<isize> = self.wins.keys().copied().collect();
         for k in keys {
             match unsafe { measure(k, &mut self.dwm, Instant::now()) } {
@@ -1583,7 +1668,11 @@ impl Engine {
                             w.restale();
                             w.presented = None; // it may have been off screen a long while
                             self.cover_due = true;
+                            back.push(k);
                             moved = true;
+                        }
+                        if zoom_flipped(w.geo, g) && w.had_picture && self.mode == CaptureMode::Session {
+                            self.zoom_hold = Some(Instant::now() + ZOOM_HOLD);
                         }
                         if w.geo != Some(g) {
                             w.geometry_changed(g, Instant::now());
@@ -1595,6 +1684,9 @@ impl Engine {
         }
         if moved {
             self.last_activity = Instant::now();
+        }
+        for hwnd in back {
+            self.exclude_again(hwnd);
         }
     }
 
@@ -1634,11 +1726,14 @@ impl Engine {
 
     /// Takes the verdict of a look at the z order: every shown window is covered when the answer says so (a window the walk did not meet
     /// is not, and neither is one with nothing to show). Changes nothing a window reports: see the module docs.
+    /// A window that is opening is never covered: it stays off the screen until its first glass frame, so without one it waited out the
+    /// app's whole limit (300 ms) whenever it opened under another window, and came up without the glass. The first look after it has
+    /// opened marks it as any other.
     fn apply_cover(&mut self, answer: &BTreeMap<isize, bool>, now: Instant) {
         let mut uncovered = false;
         for w in self.wins.values_mut().filter(|w| w.visible) {
             let Some(geo) = w.geo else { continue };
-            let covered = glass_on_screen(&geo, w.shape).is_some() && answer.get(&w.hwnd).copied().unwrap_or(false);
+            let covered = !super::is_opening(w.hwnd) && glass_on_screen(&geo, w.shape).is_some() && answer.get(&w.hwnd).copied().unwrap_or(false);
             let was = w.covered;
             if w.set_covered(covered) {
                 log::debug!("glass: window {:#x} is in view again", w.hwnd);
@@ -1662,7 +1757,7 @@ impl Engine {
         let Some(hmon) = self.wins.values().filter(|w| w.active()).find_map(|w| w.geo.map(|g| g.hmon)) else { return };
         let power = self.power;
         let tried = match wgc::access() {
-            Access::Allowed => self.gfx.as_ref().map(|gfx| unsafe { Monitor::open_session(&gfx.r.g, hmon, power) }),
+            Access::Allowed => self.gfx.as_ref().map(|gfx| unsafe { Monitor::open_session(&gfx.r.g, hmon, power, &self.excl) }),
             other => Some(Err(other.why_not().unwrap_or("not allowed").to_string())),
         };
         match tried {
@@ -1753,6 +1848,9 @@ impl Engine {
             if self.mons.contains_key(&hmon) || !self.reopen.due(hmon, now) {
                 continue;
             }
+            if std::mem::take(&mut self.warm_unchecked) && self.gfx.as_ref().is_some_and(|g| !on_adapter_of(hmon, g.luid)) {
+                self.gfx = None; // made ahead on the first screen's adapter, and this screen hangs on another one
+            }
             if self.gfx.is_none() {
                 match unsafe { Gfx::new(hmon) } {
                     Ok(g) => self.gfx = Some(g),
@@ -1781,7 +1879,7 @@ impl Engine {
         let access = wgc::access();
         // a system that says no is a decision, a session that fails with the permission there is a failure that may pass
         let failure = matches!(access, Access::Allowed);
-        match wgc::pick_backend(access, || unsafe { Monitor::open_session(&gfx.r.g, hmon, power) }) {
+        match wgc::pick_backend(access, || unsafe { Monitor::open_session(&gfx.r.g, hmon, power, &self.excl) }) {
             Ok(m) => {
                 self.mons.insert(hmon, m);
                 self.session_worked = true;
@@ -1805,10 +1903,11 @@ impl Engine {
     /// Desktop Duplication with the display-affinity exclusion from now on: the flag goes on every window of ours that must stay out of the
     /// picture BEFORE any capture is made, and the sessions (if there are any) are closed. `fell_back`: a session was in use and failed.
     fn use_affinity(&mut self, why: &str, fell_back: bool, failure: bool) {
+        // at warn: it is the only trace in a normal rustyfiles.log of why the windows are missing from screenshots (#5901)
         if fell_back {
-            log::info!("glass: the capture session failed ({why}); falling back to Desktop Duplication, rustyfiles windows are hidden from screenshots and recordings");
+            log::warn!("glass: the capture session failed ({why}); falling back to Desktop Duplication, rustyfiles windows are hidden from screenshots and recordings");
         } else {
-            log::info!("glass: screen capture through Desktop Duplication, rustyfiles windows are hidden from screenshots and recordings ({why})");
+            log::warn!("glass: screen capture through Desktop Duplication, rustyfiles windows are hidden from screenshots and recordings ({why})");
         }
         self.mode = CaptureMode::Affinity;
         set_mode(CaptureMode::Affinity);
@@ -1828,6 +1927,25 @@ impl Engine {
         }
         if self.reveal.is_none() {
             self.reveal = AffinityReveal::start();
+        }
+    }
+
+    /// A window that was hidden shows again while Desktop Duplication captures: its `WDA_EXCLUDEFROMCAPTURE` is set anew and the
+    /// duplications it stands on are made anew. The capture session gets its list again at the same moment (`measure_all`); without the
+    /// same here, a Dock that had hidden itself could come back on Windows 10 with its own black shape as its backdrop (#6002).
+    fn exclude_again(&mut self, hwnd: isize) {
+        if self.mode != CaptureMode::Affinity || self.reveal_until.is_some() {
+            return;
+        }
+        let _ = super::reapply_affinity(hwnd);
+        unsafe {
+            let _ = DwmFlush();
+        }
+        let on: Vec<isize> = self.wins.get(&hwnd).and_then(|w| w.geo).map(|g| g.monitors().collect()).unwrap_or_default();
+        for hmon in on {
+            if let Some(m) = self.mons.get_mut(&hmon) {
+                m.resume();
+            }
         }
     }
 
@@ -1878,7 +1996,7 @@ impl Engine {
     fn open_monitor(&mut self, hmon: isize) {
         if self.mode == CaptureMode::Session {
             let power = self.power;
-            let opened = self.gfx.as_ref().map(|gfx| unsafe { Monitor::open_session(&gfx.r.g, hmon, power) });
+            let opened = self.gfx.as_ref().map(|gfx| unsafe { Monitor::open_session(&gfx.r.g, hmon, power, &self.excl) });
             match opened {
                 Some(Ok(m)) => {
                     self.mons.insert(hmon, m);
@@ -1947,7 +2065,21 @@ impl Engine {
         if self.mode == CaptureMode::Session {
             self.scan_foreign(now);
         }
+        if let Some(until) = self.zoom_hold {
+            if now < until {
+                return false; // the glass is drawn from the picture from before the change meanwhile
+            }
+            // what was queued meanwhile shows the change: a whole new picture is asked for, and nothing is drawn until it is in
+            self.zoom_hold = None;
+            for m in self.mons.values_mut() {
+                m.resume();
+            }
+        }
         let Some(gfx) = self.gfx.as_ref() else { return false };
+        let zoomed: Vec<(isize, bool)> = self.wins.iter().filter(|(_, w)| w.active() && w.had_picture).filter_map(|(h, w)| Some((*h, w.geo?.maximized))).collect();
+        for m in self.mons.values_mut() {
+            m.watch_zoom(&zoomed);
+        }
         if self.mode == CaptureMode::Session {
             // menus and flyouts show without telling the engine
             self.excl.poll_extras(wgc::probe_window);
@@ -2035,7 +2167,7 @@ impl Engine {
         let now = Instant::now();
         let gap = rest::gap_for(rest::behind_fps());
         let todo: Vec<isize> =
-            self.wins.values().filter(|w| w.active() && w.dirty && w.draw_due(now, gap)).map(|w| w.hwnd).collect();
+            self.wins.values().filter(|w| w.active() && w.dirty && (w.draw_due(now, gap) || w.lens_on_old_backdrop(true))).map(|w| w.hwnd).collect();
         for k in todo {
             // A short-lived popup or backdrop can be destroyed on the UI thread between `measure_all` and `draw_dirty`
             // (e.g. while `sync_monitors` runs): drop it before allocating a swap chain and composition target for a dead handle.
@@ -2054,7 +2186,13 @@ impl Engine {
             let Some(mon) = self.mons.get(&hmon) else { continue };
             // Pure reuse draws (shape/effects/lens changes on an already-prepared backdrop) do not read a fresh screen capture,
             // so allow them while a WGC exclusion-list update briefly clears `has_image` (e.g. detaching a backdrop while unclipping an island).
-            let reuse_ok = !w.stale && w.presented.is_some() && mon.mirror().is_some();
+            // (the last backdrop has to be there and of this size, or the draw would make a new one from a picture that is missing)
+            let kept = w.region.is_some() && w.geo.zip(w.presented).is_some_and(|(g, p)| (g.w, g.h) == (p.geo.w, p.geo.h));
+            let owed = w.stale && kept && w.lens_on_old_backdrop(!w.draw_due(now, gap) || !mon.has_image());
+            if !owed && !w.draw_due(now, gap) {
+                continue; // it waits for its turn after all
+            }
+            let reuse_ok = (!w.stale || owed) && w.presented.is_some() && mon.mirror().is_some();
             if !mon.has_image() && !reuse_ok {
                 continue; // dirty stays; drawn as soon as the first picture of the screen is in
             }
@@ -2068,10 +2206,17 @@ impl Engine {
                 .filter_map(|m| self.mons.get(m))
                 .filter(|m| m.has_image())
                 .collect();
-            match unsafe { draw(gfx, mon, &others, w) } {
+            if owed {
+                w.stale = false;
+            }
+            let drawn = unsafe { draw(gfx, mon, &others, w) };
+            if owed {
+                w.stale = true;
+            }
+            match drawn {
                 Ok(_) => {
-                    w.dirty = false;
-                    if looked {
+                    w.dirty = owed;
+                    if looked && !owed {
                         w.last_draw = Some(Instant::now());
                     }
                 }
@@ -2229,6 +2374,7 @@ impl Engine {
 
     /// Lets go of the captures and the device. The next device made chooses the backend anew.
     fn release_gfx(&mut self) {
+        self.warm_unchecked = false;
         self.mons.clear();
         self.parked = Parking::default();
         self.reopen = Reopen::default();
@@ -2407,7 +2553,7 @@ mod tests {
     /// The look is part of what the loop guard compares: the same picture with another look is not skipped.
     #[test]
     fn the_loop_guard_sees_a_new_look() {
-        let geo = Geometry { w: 400, h: 300, origin: (0, 0), scale: 1.0, radius_px: 8.0, cut_corners: false, shape: None, shadow: None };
+        let geo = Geometry { w: 400, h: 300, origin: (0, 0), scale: 1.0, radius_px: 8.0, cut_corners: false, shape: None, shadow: None, notch_ear: None };
         let lenses = LensList::default();
         let a = Presented { hash: 7, geo, look: Look::regular(false, &LookParams::DEFAULT), lenses, effects: super::super::GlassEffects::default() };
         let b = Presented { look: Look::regular(false, &LookParams { frost: 80.0, ..LookParams::DEFAULT }), ..a };
@@ -2520,6 +2666,15 @@ mod tests {
     }
 
     #[test]
+    fn only_a_window_that_is_maximized_or_restored_holds_the_capture() {
+        let geo = geo_at(0, 0, 800, 600, 1);
+        let big = WinGeo { maximized: true, ..geo };
+        assert!(zoom_flipped(Some(geo), big) && zoom_flipped(Some(big), geo));
+        assert!(!zoom_flipped(None, big), "a window that opens maximized has no old picture");
+        assert!(!zoom_flipped(Some(geo), WinGeo { x: 40, w: 700, ..geo }), "a window that is dragged or resized is followed as before");
+    }
+
+    #[test]
     fn only_maximized_windows_lose_refraction_and_keep_their_frost() {
         let mut geo = geo_at(0, 0, 1920, 1080, 1);
         geo.square = true;
@@ -2537,7 +2692,7 @@ mod tests {
         w.geo = Some(geo);
         w.dirty = false;
         w.stale = false;
-        let g = Geometry { w: geo.w, h: geo.h, origin: (geo.x, geo.y), scale: 1.0, radius_px: 8.0, cut_corners: false, shape: None, shadow: None };
+        let g = Geometry { w: geo.w, h: geo.h, origin: (geo.x, geo.y), scale: 1.0, radius_px: 8.0, cut_corners: false, shape: None, shadow: None, notch_ear: None };
         w.presented = Some(Presented { hash: 7, geo: g, look: Look::regular(true, &LookParams::DEFAULT), lenses: LensList::default(), effects: super::super::GlassEffects::default() });
         w
     }
@@ -2569,6 +2724,19 @@ mod tests {
         e.excl.set_visible(1, true);
         e.excl.set_visible(2, true);
         assert_eq!(e.excl.version(), version + 1);
+    }
+
+    /// The same with Desktop Duplication: showing asks for a new picture there too, and never while a snip has the windows revealed.
+    #[test]
+    fn showing_an_island_with_desktop_duplication_draws_it_anew() {
+        for revealed in [false, true] {
+            let mut e = idle_engine(CaptureMode::Affinity);
+            e.reveal_until = revealed.then(|| Instant::now() + Duration::from_secs(1));
+            e.wins.insert(1, settled_window(1, geo_at(0, 0, 400, 80, 1)));
+            e.command(Cmd::Shown { hwnd: 1 });
+            let w = &e.wins[&1];
+            assert!(w.dirty && w.stale && w.presented.is_none());
+        }
     }
 
     /// A window that comes into view again is drawn at once from a fresh backdrop and presented whatever the loop guard remembers: the
@@ -2640,6 +2808,31 @@ mod tests {
         e.cover_due = false;
         e.apply_cover(&all_covered, Instant::now());
         assert!(e.wins.get(&1).unwrap().covered, "and a glass with an area that is under others is covered, as any");
+    }
+
+    /// With glass on already there is nothing to make ahead: the engine has its device, and it must not be held or let go by a clock.
+    #[test]
+    fn nothing_is_made_ahead_while_a_window_has_glass() {
+        let (_tx, rx) = crossbeam_channel::unbounded();
+        let mut e = Engine::new(rx);
+        e.wins.insert(1, Win::new(1, GlassOptions::window(true)));
+        e.warm();
+        assert!(e.warm_until.is_none() && e.gfx.is_none() && !e.warm_unchecked);
+    }
+
+    /// A window opening under another one gets its first frame (the app keeps it off the screen until then); once open it is covered.
+    #[test]
+    fn a_window_that_is_opening_is_not_covered_until_it_has_opened() {
+        let hwnd = 0x7e57_0001;
+        let mut e = idle_engine(CaptureMode::Session);
+        e.wins.insert(hwnd, settled_window(hwnd, geo_at(0, 0, 400, 300, 1)));
+        let under = BTreeMap::from([(hwnd, true)]);
+        super::super::set_opening(hwnd, true);
+        e.apply_cover(&under, Instant::now());
+        assert!(e.wins.get(&hwnd).unwrap().active(), "it is worked for while the app waits for its glass");
+        super::super::set_opening(hwnd, false);
+        e.apply_cover(&under, Instant::now());
+        assert!(e.wins.get(&hwnd).unwrap().covered, "and is left out as any other window from then on");
     }
 
     /// A covered window whose shape moves may come into view by it; a shape that moves in a window in view changes nothing about that.
@@ -3005,6 +3198,24 @@ mod tests {
         w.last_draw = Some(Instant::now());
         assert!(!e.wins[&1].draw_due(Instant::now(), gap));
         assert!(e.draw_wait().is_some());
+    }
+
+    /// The Alt+Tab panel is never in front: its new backdrop waits its turn, the lens that slides on it does not.
+    #[test]
+    fn a_sliding_lens_does_not_wait_for_the_backdrop_of_a_window_that_is_held_back() {
+        let lens = |key, x| Some(super::super::LensSpec { key, rect: [x, 10.0, 80.0, 30.0], clip: [0.0, 0.0, 400.0, 300.0], radius: 15.0 });
+        let mut w = settled_window(1, geo_at(0, 0, 400, 300, 1));
+        w.lenses.set(0, lens(1, 10.0), false);
+        (w.care, w.dirty, w.stale, w.last_draw) = (Care::Behind, true, true, Some(Instant::now()));
+        let gap = rest::gap_for(rest::BEHIND_FPS);
+        assert!(!w.draw_due(Instant::now(), gap) && !w.lens_on_old_backdrop(true), "a lens at rest waits with the window");
+        w.lenses.set(0, lens(2, 100.0), true);
+        let before = w.presented.take();
+        assert!(!w.lens_on_old_backdrop(true), "nothing was drawn yet: there is no backdrop to slide on");
+        w.presented = before;
+        assert!(w.lens_on_old_backdrop(true));
+        assert!(!w.lens_on_old_backdrop(false), "with its turn there it draws from the new backdrop");
+        assert!(!w.draw_due(Instant::now(), gap), "and the window itself is still held to its rate");
     }
 
     /// A window that moves or is resized is followed at the full rate whoever has the focus, and a frozen one thaws. This is what keeps

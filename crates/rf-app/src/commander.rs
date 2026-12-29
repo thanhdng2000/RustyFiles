@@ -11,12 +11,12 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use gpui_kit::KeyBinding;
+use gpui::KeyBinding;
 
 use crate::actions::*;
 use crate::t;
 
-gpui_kit::actions!(
+gpui::actions!(
     rustyfiles,
     [
         /// Ctrl+Tab in a pane: the keyboard to the folder tree (or the sidebar), the pane stays the one the tree opens folders in.
@@ -183,9 +183,9 @@ pub(crate) fn key_list() -> [(&'static str, &'static str); 17] {
 }
 
 /// [`key_list`] drawn in two columns of "key  what it does" under the setting's words, in the description's small grey text.
-pub(crate) fn render_key_list(p: &crate::theme::Palette) -> gpui_kit::AnyElement {
-    use gpui_kit::component::{h_flex, v_flex};
-    use gpui_kit::*;
+pub(crate) fn render_key_list(p: &crate::theme::Palette) -> gpui::AnyElement {
+    use rf_ui::{h_flex, v_flex};
+    use gpui::*;
     let keys = key_list();
     let (left, right) = keys.split_at(keys.len().div_ceil(2));
     let column = |rows: &[(&'static str, &'static str)]| {
@@ -290,7 +290,7 @@ mod tests {
     fn the_list_context_carries_the_mode_only_while_it_is_on() {
         // (the flag itself is left alone: other tests run in parallel and expect upstream's behaviour)
         assert_eq!(context_for(false), FOLDER_CTX);
-        let on = gpui_kit::KeyContext::parse(context_for(true)).unwrap();
+        let on = gpui::KeyContext::parse(context_for(true)).unwrap();
         assert!(on.contains(FOLDER_CTX) && on.contains("commander"));
         assert!(!enabled(), "off unless the settings turn it on");
     }
@@ -308,7 +308,7 @@ mod tests {
         assert!(window_bindings_for(false).is_empty());
         let on = window_bindings_for(true);
         assert_eq!(on.len(), 1);
-        assert_eq!(on[0].action().name(), gpui_kit::Action::name(&crate::actions::NewTab));
+        assert_eq!(on[0].action().name(), gpui::Action::name(&crate::actions::NewTab));
         assert_eq!(on[0].keystrokes()[0].key(), "n");
     }
 

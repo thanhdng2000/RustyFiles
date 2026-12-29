@@ -4,7 +4,7 @@
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use gpui_kit::*;
+use gpui::*;
 
 static ON: AtomicBool = AtomicBool::new(false);
 static TEXT_PX: OnceLock<fn(&Window) -> Option<Pixels>> = OnceLock::new();

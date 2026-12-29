@@ -13,11 +13,10 @@ use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use gpui_kit::assets::IconName as L;
-use gpui_kit::component::{Icon, h_flex, v_flex};
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::*;
+use rf_ui::{Icon, IconName as L, tokens::icon};
+use gpui::*;
 use rf_core::format;
+use rf_ui::{FluentBuilder as _, h_flex, v_flex};
 use serde_json::{Value, json};
 
 use crate::fluent_menu::{self, Item, Menu, MenuIcon};
@@ -70,6 +69,9 @@ pub struct Live {
     pub eta: Option<u64>,
     /// A magnet whose file list is still asked of the peers (nothing to show in numbers yet).
     pub searching: bool,
+    /// A torrent whose main file is a video or a sound rustyfiles can play: its number in the torrent (from 1) and its name, for
+    /// Watch while it downloads.
+    pub watch: Option<(usize, String)>,
 }
 
 /// Whether a download is a magnet still getting its file list from the peers: a torrent waiting, with no size yet, no choice to make
@@ -119,7 +121,24 @@ pub fn live_of(v: &Value) -> Live {
         uploaded: num(v, "uploadLength"),
         eta,
         searching: is_searching(v),
+        watch: watchable(v),
     }
+}
+
+/// A torrent's main file when rustyfiles can play it while it downloads (its number from 1, its name). The Status Center's card
+/// offered Watch only for a torrent rustyfiles itself had started; one a browser handed over (a magnet link) never got it (the
+/// user, 2026-12-24: "it downloads the torrent but doesn't offer to play the video, as torwatch did"). Pure.
+pub fn watchable(v: &Value) -> Option<(usize, String)> {
+    if v.get("hdKind").and_then(Value::as_str) != Some("torrent") || v.get("hdSeeding").and_then(Value::as_bool) == Some(true) {
+        return None;
+    }
+    let main = v.get("hdMainFile").and_then(Value::as_str).and_then(|m| m.parse::<usize>().ok()).filter(|m| *m > 0)?;
+    let path = v.get("files")?.as_array()?.get(main - 1)?.get("path")?.as_str()?;
+    let path = Path::new(path);
+    if !rf_player::can_open(path) {
+        return None;
+    }
+    Some((main, path.file_name()?.to_string_lossy().into_owned()))
 }
 
 /// The bar of a magnet still looking for its peers: a stripe that goes along it (still, with animations off), in place of an empty
@@ -161,12 +180,17 @@ fn fetch(rpc: &Option<Rpc>) -> (Option<Rpc>, Option<Vec<Live>>) {
     (Some(r), Some(list))
 }
 
+/// What to ask about the disk `folder` is on: its drive (`C:\`), and where there are no drive letters the folder itself, since
+/// another disk can be mounted anywhere above it.
+fn volume_root(folder: &std::path::Path) -> PathBuf {
+    if cfg!(windows) { folder.components().take(1).collect::<PathBuf>().join("\\") } else { folder.to_path_buf() }
+}
+
 /// What the finished list needs from the disk: whether each file is still there, and the Downloads folder's free space.
 fn look_at_disk(list: &[Entry]) -> (Vec<bool>, Option<u64>) {
     let there = list.iter().map(|e| e.path.exists()).collect();
     let free = dirs::download_dir().and_then(|d| {
-        let root: PathBuf = d.components().take(1).collect::<PathBuf>().join("\\");
-        rf_win::volume::volume_info(&root).ok().map(|v| v.free)
+        rf_win::volume::volume_info(&volume_root(&d)).ok().map(|v| v.free)
     });
     (there, free)
 }
@@ -352,6 +376,24 @@ impl DownloadsView {
     }
 
     /// Pauses, resumes or cancels one download (off the UI thread).
+    /// Opens a torrent's file in DirectLook from the add-on's local stream, as the Status Center's Watch does.
+    fn watch(&mut self, gid: String, file: usize, name: String, cx: &mut Context<Self>) {
+        let Some(rpc) = self.rpc.clone() else { return };
+        let gid2 = gid.clone();
+        cx.spawn(async move |_, cx| {
+            let url = cx
+                .background_spawn(async move { rpc.call("hd.streamUrl", vec![json!(gid), json!(file.to_string())]).ok().and_then(|u| u.as_str().map(str::to_string)) })
+                .await;
+            let Some(url) = url else {
+                log::warn!("downloads: the torrent's stream address did not come");
+                return;
+            };
+            // (on the interface thread: sending grants DirectLook the foreground while we still hold it)
+            let _ = cx.update(|cx| crate::hyperdownload::watch(&gid2, file, crate::look::stream::path(&url, &name), cx));
+        })
+        .detach();
+    }
+
     fn command(&mut self, method: &'static str, gid: String, cx: &mut Context<Self>) {
         let Some(rpc) = self.rpc.clone() else { return };
         cx.background_executor()
@@ -397,7 +439,7 @@ fn icon_button(id: impl Into<ElementId>, icon: L, tip: &'static str, p: &Palette
         .rounded(theme::RADIUS_SM)
         .cursor_pointer()
         .hover(move |s| s.bg(hover))
-        .tooltip(move |w, cx| gpui_kit::component::tooltip::Tooltip::new(tip).build(w, cx))
+        .tooltip(move |_, cx| rf_ui::tooltip::label(tip, cx))
         .child(Icon::new(icon).size(px(15.)).text_color(p.text_secondary))
 }
 
@@ -502,7 +544,7 @@ impl Render for DownloadsView {
         let (seeding, live): (Vec<Live>, Vec<Live>) = self.live.clone().unwrap_or_default().into_iter().partition(|d| d.seeding);
         list = list.child(section_title(t!("İndiriliyor"), Some(live.len().to_string()), None, &p));
         if live.is_empty() {
-            let line = if self.live.is_none() { t!("HyperDownload şu an çalışmıyor: bir indirme başlayınca kendiliğinden açılır.") } else { t!("Şu an inen bir şey yok. Bir bağlantıyı herhangi bir klasöre yapıştırın ya da buradan ekleyin.") };
+            let line = if self.live.is_none() { t!("hyperdownload şu an çalışmıyor: bir indirme başlayınca kendiliğinden açılır.") } else { t!("Şu an inen bir şey yok. Bir bağlantıyı herhangi bir klasöre yapıştırın ya da buradan ekleyin.") };
             list = list.child(div().px_2().py_3().text_sm().text_color(p.text_secondary).child(line));
         }
         for d in &live {
@@ -578,8 +620,8 @@ impl DownloadsView {
                 h_flex()
                     .gap_3()
                     .items_center()
-                    .child(div().size(px(28.)).flex().items_center().justify_center().rounded(px(7.)).bg(ember().opacity(0.14)).child(Icon::new(L::ArrowDownToLine).size(px(16.)).text_color(ember())))
-                    .child(div().text_xl().font_weight(FontWeight::SEMIBOLD).child("HyperDownload"))
+                    .child(div().size(px(28.)).flex().items_center().justify_center().rounded(px(7.)).bg(ember().opacity(0.14)).child(Icon::new(L::ArrowDownToLine).size(icon::MD).text_color(ember())))
+                    .child(div().text_xl().font_weight(FontWeight::SEMIBOLD).child("hyperdownload"))
                     .child(div().flex_1())
                     .when(total > 0, |d| d.child(div().text_lg().font_weight(FontWeight::SEMIBOLD).text_color(ember()).child(crate::transfer_view::speed_text(total as f64))))
                     .child(add)
@@ -652,6 +694,12 @@ fn live_row(d: &Live, p: &Palette, me: WeakEntity<DownloadsView>) -> AnyElement 
     } else {
         segment_bar(&d.segments, d.total, d.done, p)
     };
+    let watch = d.watch.clone().filter(|_| !failed && !d.searching).map(|(file, name)| {
+        let (gid, me) = (d.gid.clone(), me.clone());
+        icon_button(("dl-watch", hash_of(&d.gid)), L::Video, t!("İzle"), p).on_click(move |_, _, cx| {
+            let _ = me.update(cx, |v, cx| v.watch(gid.clone(), file, name.clone(), cx));
+        })
+    });
     let (g1, g2, m1, m2) = (d.gid.clone(), d.gid.clone(), me.clone(), me);
     let toggle = icon_button(("dl-toggle", hash_of(&d.gid)), if paused || failed { L::Play } else { L::Pause }, if paused || failed { t!("Sürdür") } else { t!("Duraklat") }, p).on_click(move |_, _, cx| {
         let method = if paused || failed { "aria2.unpause" } else { "aria2.pause" };
@@ -667,7 +715,7 @@ fn live_row(d: &Live, p: &Palette, me: WeakEntity<DownloadsView>) -> AnyElement 
         .items_center()
         .rounded(theme::RADIUS_SM)
         .hover(|s| s.bg(p.hover))
-        .child(div().size(px(32.)).flex_shrink_0().flex().items_center().justify_center().rounded(px(8.)).bg(p.card_bg).child(Icon::new(if d.torrent { L::Magnet } else { L::FileDown }).size(px(16.)).text_color(p.text_secondary)))
+        .child(div().size(px(32.)).flex_shrink_0().flex().items_center().justify_center().rounded(px(8.)).bg(p.card_bg).child(Icon::new(if d.torrent { L::Magnet } else { L::FileDown }).size(icon::MD).text_color(p.text_secondary)))
         .child(
             v_flex()
                 .flex_1()
@@ -686,7 +734,7 @@ fn live_row(d: &Live, p: &Palette, me: WeakEntity<DownloadsView>) -> AnyElement 
                 // (own line: at the bar's side the longer texts ran over it)
                 .child(div().w_full().truncate().text_xs().text_color(if failed { p.danger } else { p.text_tertiary }).child(caption)),
         )
-        .child(h_flex().flex_shrink_0().gap_1().child(toggle).child(cancel))
+        .child(h_flex().flex_shrink_0().gap_1().children(watch).child(toggle).child(cancel))
         .into_any_element()
 }
 
@@ -709,7 +757,7 @@ fn seeding_row(d: &Live, p: &Palette, me: WeakEntity<DownloadsView>) -> AnyEleme
         .items_center()
         .rounded(theme::RADIUS_SM)
         .hover(|s| s.bg(p.hover))
-        .child(div().size(px(32.)).flex_shrink_0().flex().items_center().justify_center().rounded(px(8.)).bg(p.card_bg).child(Icon::new(L::FolderDown).size(px(16.)).text_color(ember())))
+        .child(div().size(px(32.)).flex_shrink_0().flex().items_center().justify_center().rounded(px(8.)).bg(p.card_bg).child(Icon::new(L::FolderDown).size(icon::MD).text_color(ember())))
         .child(
             v_flex()
                 .flex_1()
@@ -808,7 +856,7 @@ fn done_row(i: usize, e: &Entry, there: bool, selected: bool, p: &Palette, me: W
         .on_mouse_down(MouseButton::Right, move |_, window, cx| {
             let _ = me_menu.update(cx, |v, cx| v.done_context_menu(menu_path.clone(), there, window, cx));
         })
-        .child(div().size(px(32.)).flex_shrink_0().flex().items_center().justify_center().rounded(px(8.)).bg(p.card_bg).child(Icon::new(if e.torrent { L::FolderDown } else { L::FileCheck }).size(px(16.)).text_color(if there { ember() } else { p.text_tertiary })))
+        .child(div().size(px(32.)).flex_shrink_0().flex().items_center().justify_center().rounded(px(8.)).bg(p.card_bg).child(Icon::new(if e.torrent { L::FolderDown } else { L::FileCheck }).size(icon::MD).text_color(if there { ember() } else { p.text_tertiary })))
         // where it came from is the name's tooltip, not the row's: the row stays hovered over its buttons, and its tooltip came up
         // there before theirs (hyperdownload issue 8)
         .child(
@@ -821,7 +869,7 @@ fn done_row(i: usize, e: &Entry, there: bool, selected: bool, p: &Palette, me: W
                 .when(!there, |d| d.text_color(p.text_tertiary).line_through())
                 .when(!e.source.is_empty() && !is_gid(&e.source), |d| {
                     let src: SharedString = source_tip(&e.source).into();
-                    d.tooltip(move |w, cx| gpui_kit::component::tooltip::Tooltip::new(src.clone()).build(w, cx))
+                    d.tooltip(move |_, cx| rf_ui::tooltip::text(&src, cx))
                 })
                 .child(e.name.clone()),
         )
@@ -867,12 +915,13 @@ struct DownloadsWindow {
 
 impl Render for DownloadsWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let p = Palette::for_window(window);
+        let material = crate::theme::cleartype_material(WindowBackgroundAppearance::MicaBackdrop);
+        let p = Palette::for_window(window).on_material(material, window);
         // (follows the setting both ways: glass when it is Glass, its Mica back when it is not or the engine gives up)
         self.glass.sync(
             crate::theme::window_glass(),
             p.dark,
-            crate::theme::cleartype_material(WindowBackgroundAppearance::MicaBackdrop),
+            material,
             window,
             cx,
             |w: &mut DownloadsWindow| &mut w.glass,
@@ -880,13 +929,13 @@ impl Render for DownloadsWindow {
         v_flex()
             .relative()
             .size_full()
-            .bg(p.content_bg)
+            .children(rf_ui::wheel_pan::in_window(window, cx))
+            // (without a material behind it the content's thin wash lies on the window's own ground, issue 6397)
+            .bg(if p.window_bg.a >= 1.0 { p.window_bg.blend(p.content_bg) } else { p.content_bg })
             .child(
-                gpui_kit::component::TitleBar::new()
-                    .h(theme::TITLEBAR_H)
-                    .bg(p.titlebar_bg)
-                    .border_color(gpui_kit::transparent_black())
-                    .child(h_flex().gap_2().items_center().text_xs().text_color(p.text_secondary).child("HyperDownload")),
+                p.title_bar(theme::TITLEBAR_H, rf_ui::tokens::typography::CAPTION.apply(
+                    div().text_color(p.text_secondary).child("hyperdownload"),
+                )),
             )
             .child(div().flex_1().min_h_0().child(self.view.clone()))
             // (issue 2371: Add link asks through the prompt dialog and this window must paint it or the click shows nothing)
@@ -906,11 +955,11 @@ pub fn open_window(cx: &mut App) {
         return;
     }
     let bounds = WindowBounds::centered(None, size(px(820.), px(600.)), cx);
-    let options = WindowOptions {
+    let options = gpui::WindowOptions {
         window_bounds: Some(bounds),
         window_min_size: Some(size(px(560.), px(360.))),
         window_background: crate::theme::cleartype_material(WindowBackgroundAppearance::MicaBackdrop),
-        ..gpui_kit::component::TitleBar::window_options()
+        ..rf_ui::title_bar::window_options()
     };
     // (the window opens through a task, a tick later: a second ask in between must not make a second window)
     static OPENING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -918,7 +967,7 @@ pub fn open_window(cx: &mut App) {
         return;
     }
     let opened = cx.open_window(options, |window, cx| {
-        window.set_window_title("HyperDownload");
+        window.set_window_title("hyperdownload");
         // it often lies over a main window: with glass behind it, the glass must not bend its picture
         crate::glass::keep_out_of_capture(crate::look::window::hwnd_of(window));
         let view = cx.new(|cx| DownloadsView::new(true, cx));
@@ -945,6 +994,27 @@ mod tests {
     // (not `super::*`: the toolkit's glob import brings a `test` attribute of its own)
     use super::live_of;
     use serde_json::json;
+
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn the_free_space_is_that_of_the_folders_disk() {
+        let root = super::volume_root(&std::env::temp_dir());
+        assert!(rf_win::volume::volume_info(&root).unwrap().free > 0);
+    }
+
+    /// A torrent from a browser's magnet gets Watch too when its main file is a video; a document, a seeding torrent or an HTTP
+    /// download does not.
+    #[test]
+    fn a_torrent_video_can_be_watched_whoever_started_it() {
+        let v = serde_json::json!({"hdKind": "torrent", "hdMainFile": "2", "files": [{"path": "C:/d/a.nfo"}, {"path": "C:/d/Film.mkv"}]});
+        assert_eq!(super::watchable(&v), Some((2, "Film.mkv".to_string())));
+        let doc = serde_json::json!({"hdKind": "torrent", "hdMainFile": "1", "files": [{"path": "C:/d/book.pdf"}]});
+        assert_eq!(super::watchable(&doc), None);
+        let seeding = serde_json::json!({"hdKind": "torrent", "hdSeeding": true, "hdMainFile": "1", "files": [{"path": "C:/d/Film.mkv"}]});
+        assert_eq!(super::watchable(&seeding), None);
+        let http = serde_json::json!({"hdMainFile": "1", "files": [{"path": "C:/d/Film.mkv"}]});
+        assert_eq!(super::watchable(&http), None);
+    }
 
     #[test]
     fn a_status_becomes_a_row() {

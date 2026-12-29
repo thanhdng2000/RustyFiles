@@ -5,11 +5,10 @@ use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
-use gpui_kit::assets::IconName as L;
-use gpui_kit::component::input::{InputEvent, InputState};
-use gpui_kit::component::{Icon, h_flex, v_flex};
-use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::*;
+use rf_ui::input::{InputEvent, InputState};
+use rf_ui::{Icon, IconName as L, tokens::icon};
+use gpui::*;
+use rf_ui::{FluentBuilder as _, h_flex, v_flex};
 use rf_archive::Format;
 
 use crate::prompt::{Body, Button, Kind, segmented, text_box};
@@ -195,7 +194,8 @@ fn remembered(mut last: ArchiveChoices, plan: &Plan, part: usize, own: &str) -> 
 }
 
 /// A typed part size in bytes: a number and KB, MB or GB (MB when none; 1 MB = 1024 KB), with at most two decimals after a comma
-/// or a point ("1,000" is refused as unclear). `None` below 64 KB, which would make thousands of parts.
+/// or a point ("1,000" is refused as unclear). The French names count too: the field's own example is "250 Mo" there. `None` below
+/// 64 KB, which would make thousands of parts.
 fn part_size(text: &str) -> Option<u64> {
     let text = text.trim();
     let end = text.find(|c: char| !(c.is_ascii_digit() || c == '.' || c == ',')).unwrap_or(text.len());
@@ -207,9 +207,9 @@ fn part_size(text: &str) -> Option<u64> {
     }
     let number: f64 = number.replace(',', ".").parse().ok()?;
     let shift = match unit.trim().to_ascii_lowercase().as_str() {
-        "k" | "kb" | "kib" => 10,
-        "" | "m" | "mb" | "mib" => 20,
-        "g" | "gb" | "gib" => 30,
+        "k" | "kb" | "kib" | "ko" | "kio" => 10,
+        "" | "m" | "mb" | "mib" | "mo" | "mio" => 20,
+        "g" | "gb" | "gib" | "go" | "gio" => 30,
         _ => return None,
     };
     let bytes = (number * (1u64 << shift) as f64).round();
@@ -462,7 +462,7 @@ impl Form {
             .rounded(px(4.))
             .border_1()
             .border_color(if shown { p.accent } else { p.text_tertiary })
-            .when(shown, |d| d.bg(p.accent).flex().items_center().justify_center().child(Icon::new(L::Check).size(px(12.)).text_color(p.accent_text)));
+            .when(shown, |d| d.bg(p.accent).flex().items_center().justify_center().child(Icon::new(L::Check).size(icon::XS).text_color(p.accent_text)));
         let row = h_flex()
             .id(match tick {
                 Tick::Protect => "arc-protect",
@@ -755,6 +755,7 @@ mod tests {
         assert_eq!(part_size("1.5G"), Some(3 << 29));
         assert_eq!(part_size("512 KB"), Some(512 << 10));
         assert_eq!(part_size("100 MiB"), Some(100 << 20));
+        assert_eq!([part_size("250 Mo"), part_size("1,5 Go"), part_size("512 Ko")], [Some(250 << 20), Some(3 << 29), Some(512 << 10)], "French");
         assert_eq!(part_size("1.44 MB"), Some((1.44 * 1048576.0_f64).round() as u64), "a floppy");
     }
 

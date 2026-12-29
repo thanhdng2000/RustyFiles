@@ -273,6 +273,11 @@ impl DeleteReport {
     }
 }
 
+/// The shell reported a cancellation. A fresh listing can still show that the entire selection went.
+#[derive(Debug, thiserror::Error)]
+#[error("the deletion was cancelled")]
+pub struct DeleteCancelled;
+
 /// The error a [`BinBackend`] gives when the shell did not answer within its time limit. The job it was given may still run later.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TimedOut;
@@ -309,7 +314,8 @@ pub fn delete_through(backend: &dyn BinBackend, keys: &[String]) -> DeleteReport
     if asked.is_empty() {
         return r;
     }
-    if let Err(e) = backend.delete_keys(&asked) {
+    let result = backend.delete_keys(&asked);
+    if let Err(e) = &result {
         r.error = Some(format!("{e:#}"));
         if e.downcast_ref::<TimedOut>().is_some() {
             // The request is still queued on the shell thread, which is the same thread a listing would wait on: do not wait for
@@ -325,9 +331,70 @@ pub fn delete_through(backend: &dyn BinBackend, keys: &[String]) -> DeleteReport
             r.left = asked.iter().filter(|k| after.contains(*k)).count();
             r.deleted = r.requested - r.left;
             r.collateral = before.iter().filter(|k| !asked_set.contains(k) && !after.contains(*k)).count();
+            // Windows can say it cancelled after deleting every picked item. Trust the two listings
+            // only for that answer, and only when exactly the requested items disappeared.
+            if r.left == 0 && r.collateral == 0 && result.is_err_and(|e| e.is::<DeleteCancelled>()) {
+                r.error = None;
+            }
         }
         Err(e) => {
             // the outcome is unknown: nothing is claimed
+            r.unknown = true;
+            r.error.get_or_insert(format!("{e:#}"));
+        }
+    }
+    r
+}
+
+/// The shell's side of emptying the whole Recycle Bin, so the count before and after can be checked.
+pub trait EmptyBackend {
+    fn count(&self) -> anyhow::Result<u64>;
+    fn empty(&self) -> anyhow::Result<()>;
+}
+
+/// What emptying the Recycle Bin actually did, checked by comparing item counts before and after (issue 5160).
+/// Windows' `SHEmptyRecycleBinW` can return `S_OK` silently while leaving stubborn items behind.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct EmptyReport {
+    pub before: u64,
+    pub deleted: u64,
+    pub left: u64,
+    pub error: Option<String>,
+    pub unknown: bool,
+}
+
+impl EmptyReport {
+    pub fn all_done(&self) -> bool {
+        !self.unknown && self.error.is_none() && self.left == 0
+    }
+}
+
+/// Empties the bin through `backend` and verifies the remaining count afterwards.
+pub fn empty_through(backend: &dyn EmptyBackend) -> EmptyReport {
+    let before = match backend.count() {
+        Ok(n) => n,
+        Err(e) => {
+            return EmptyReport { unknown: true, error: Some(format!("{e:#}")), ..Default::default() };
+        }
+    };
+    if before == 0 {
+        return EmptyReport::default();
+    }
+    let mut r = EmptyReport { before, ..Default::default() };
+    let result = backend.empty();
+    if let Err(e) = &result {
+        r.error = Some(format!("{e:#}"));
+    }
+    match backend.count() {
+        Ok(after) => {
+            r.left = after;
+            r.deleted = before.saturating_sub(after);
+            // Issue 5976: Windows returned COPYENGINE_E_USER_CANCELLED with all 51,477 items gone.
+            if after == 0 && result.is_err_and(|e| e.is::<DeleteCancelled>()) {
+                r.error = None;
+            }
+        }
+        Err(e) => {
             r.unknown = true;
             r.error.get_or_insert(format!("{e:#}"));
         }
@@ -633,6 +700,33 @@ mod tests {
     }
 
     #[test]
+    fn a_cancelled_delete_counts_as_done_only_when_exactly_the_selection_is_gone() {
+        struct Cancelled(FakeBin);
+        impl BinBackend for Cancelled {
+            fn list_keys(&self) -> anyhow::Result<Vec<String>> { self.0.list_keys() }
+            fn delete_keys(&self, keys: &[String]) -> anyhow::Result<()> {
+                self.0.delete_keys(keys)?;
+                Err(DeleteCancelled.into())
+            }
+        }
+        let asked = s(&["a", "b"]);
+        let bin = || Cancelled(FakeBin::new(&["a", "b", "c"]));
+        let done = delete_through(&bin(), &asked);
+        assert!(done.all_done() && done.error.is_none());
+        assert_eq!(done.deleted, 2);
+
+        let mut partial = bin();
+        partial.0.stuck = s(&["b"]);
+        let r = delete_through(&partial, &asked);
+        assert!(r.error.is_some() && r.left == 1);
+
+        let mut extra = bin();
+        extra.0.also_deletes = Some("c".into());
+        let r = delete_through(&extra, &asked);
+        assert!(r.error.is_some() && r.collateral == 1);
+    }
+
+    #[test]
     fn an_error_is_reported_with_what_happened_anyway() {
         let mut bin = FakeBin::new(&["a", "b"]);
         bin.fail_with = Some("access denied");
@@ -860,5 +954,82 @@ mod tests {
         // the store failing is an error, not a success
         let broken = FakeStore { now: now.clone(), written: RefCell::new(vec![]), fail: true };
         assert_eq!(save(&broken, &now, &good), Err(SaveError::Failed("registry refused".into())));
+    }
+
+    struct FakeEmpty {
+        counts: RefCell<std::collections::VecDeque<anyhow::Result<u64>>>,
+        empty_err: Option<&'static str>,
+        emptied: RefCell<usize>,
+    }
+
+    impl EmptyBackend for FakeEmpty {
+        fn count(&self) -> anyhow::Result<u64> {
+            self.counts.borrow_mut().pop_front().expect("unexpected count call")
+        }
+        fn empty(&self) -> anyhow::Result<()> {
+            *self.emptied.borrow_mut() += 1;
+            match self.empty_err {
+                Some(m) => Err(anyhow::anyhow!(m)),
+                None => Ok(()),
+            }
+        }
+    }
+
+    #[test]
+    fn a_cancelled_empty_still_needs_a_verified_zero() {
+        struct Cancelled(RefCell<std::collections::VecDeque<anyhow::Result<u64>>>);
+        impl EmptyBackend for Cancelled {
+            fn count(&self) -> anyhow::Result<u64> { self.0.borrow_mut().pop_front().unwrap() }
+            fn empty(&self) -> anyhow::Result<()> { Err(DeleteCancelled.into()) }
+        }
+        let check = |after| empty_through(&Cancelled(RefCell::new([Ok(5), after].into())));
+        assert!(check(Ok(0)).all_done());
+        assert!(!check(Ok(1)).all_done());
+        assert!(check(Err(anyhow::anyhow!("offline"))).unknown);
+    }
+
+    #[test]
+    fn empty_through_verifies_remaining_items_and_errors() {
+        // All emptied cleanly.
+        let ok = FakeEmpty { counts: RefCell::new([Ok(12), Ok(0)].into()), empty_err: None, emptied: RefCell::new(0) };
+        let r = empty_through(&ok);
+        assert_eq!(r, EmptyReport { before: 12, deleted: 12, left: 0, error: None, unknown: false });
+        assert!(r.all_done());
+        assert_eq!(*ok.emptied.borrow(), 1);
+
+        // Silent Windows failure: empty() returns Ok(()) while all 89 items remain.
+        let silent = FakeEmpty { counts: RefCell::new([Ok(89), Ok(89)].into()), empty_err: None, emptied: RefCell::new(0) };
+        let r = empty_through(&silent);
+        assert_eq!(r, EmptyReport { before: 89, deleted: 0, left: 89, error: None, unknown: false });
+        assert!(!r.all_done());
+
+        // Partial empty.
+        let partial = FakeEmpty { counts: RefCell::new([Ok(10), Ok(3)].into()), empty_err: None, emptied: RefCell::new(0) };
+        let r = empty_through(&partial);
+        assert_eq!(r, EmptyReport { before: 10, deleted: 7, left: 3, error: None, unknown: false });
+        assert!(!r.all_done());
+
+        // Error returned while items remain.
+        let err = FakeEmpty { counts: RefCell::new([Ok(5), Ok(2)].into()), empty_err: Some("access denied"), emptied: RefCell::new(0) };
+        let r = empty_through(&err);
+        assert_eq!(r, EmptyReport { before: 5, deleted: 3, left: 2, error: Some("access denied".into()), unknown: false });
+        assert!(!r.all_done());
+
+        // Already empty: backend.empty() is skipped.
+        let already = FakeEmpty { counts: RefCell::new([Ok(0)].into()), empty_err: None, emptied: RefCell::new(0) };
+        let r = empty_through(&already);
+        assert!(r.all_done());
+        assert_eq!(*already.emptied.borrow(), 0);
+
+        // Count failure before empty: unknown outcome, empty() skipped.
+        let fail_before = FakeEmpty { counts: RefCell::new([Err(anyhow::anyhow!("boom"))].into()), empty_err: None, emptied: RefCell::new(0) };
+        let r = empty_through(&fail_before);
+        assert!(r.unknown && !r.all_done() && r.error.as_deref() == Some("boom"));
+        assert_eq!(*fail_before.emptied.borrow(), 0);
+
+        // Count failure after empty: unknown outcome.
+        let fail_after = FakeEmpty { counts: RefCell::new([Ok(4), Err(anyhow::anyhow!("gone"))].into()), empty_err: None, emptied: RefCell::new(0) };
+        let r = empty_through(&fail_after);
+        assert!(r.unknown && !r.all_done() && r.error.as_deref() == Some("gone"));
     }
 }

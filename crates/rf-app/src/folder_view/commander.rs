@@ -29,6 +29,8 @@ impl FolderView {
             if !self.selected.remove(&ei) {
                 self.selected.insert(ei);
             }
+            // (the counts drawn from the marks are cached by this number: upstream's `bump_selection`)
+            self.bump_selection();
             cx.notify();
         }
     }

@@ -51,6 +51,28 @@ pub fn resolve(path: &Path) -> anyhow::Result<ShortcutInfo> {
     }
 }
 
+/// The address a shortcut points at when it is an FTP site (`ftp://host/dir`). Such a shortcut names no path ([`resolve`] gives an
+/// empty target): Windows' "Add a network location" keeps the site only as an item of the shell.
+pub fn ftp_address(path: &Path) -> Option<PathBuf> {
+    use windows::Win32::System::Com::CoTaskMemFree;
+    use windows::Win32::UI::Shell::{ILFree, SHGetNameFromIDList, SIGDN_DESKTOPABSOLUTEPARSING};
+    ensure_com();
+    unsafe {
+        let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).ok()?;
+        let file: IPersistFile = link.cast().ok()?;
+        let w = wide(path);
+        file.Load(PCWSTR(w.as_ptr()), STGM_READ).ok()?;
+        let pidl = link.GetIDList().ok().filter(|p| !p.is_null())?;
+        let name = SHGetNameFromIDList(pidl, SIGDN_DESKTOPABSOLUTEPARSING).ok().map(|p| {
+            let s = p.to_string().unwrap_or_default();
+            CoTaskMemFree(Some(p.0 as *const _));
+            s
+        });
+        ILFree(Some(pidl));
+        name.map(PathBuf::from).filter(|p| crate::ftp::is_ftp(p))
+    }
+}
+
 /// Creates (or overwrites) `link_path` (should end in `.lnk`) pointing at `target`.
 /// The working directory defaults to the target's folder (or the target itself for folders).
 pub fn create(link_path: &Path, target: &Path) -> anyhow::Result<()> {
@@ -176,6 +198,7 @@ pub fn details(path: &Path) -> anyhow::Result<Details> {
 /// The target is only replaced when it changed and is not empty, so links to non-file-system items
 /// (whose target is an ID list) keep it.
 pub fn save(path: &Path, d: &Details) -> anyhow::Result<()> {
+    crate::fileops::refuse_look_alike(path)?;
     let (link, file) = load_link(path)?;
     unsafe {
         let mut buf = vec![0u16; 32768];
@@ -207,6 +230,51 @@ pub fn save(path: &Path, d: &Details) -> anyhow::Result<()> {
 /// `rf_core::hotkey`, where they are tested; this is the name the Properties window has always called.
 pub fn hotkey_text(hotkey: u16) -> String {
     rf_core::hotkey::text(hotkey)
+}
+
+/// Makes the shortcuts (its path, what it opens) that [`create`] was refused for want of rights, in folders such as `C:\Program Files`
+/// (issue 7547). They are written in a temporary folder and Windows' own copy brings them to their place, so it asks for
+/// administrator rights, once for each folder. Returns those that are there now and the first error; a "No" from the user is none.
+/// Blocks until the user has answered: worker thread only.
+pub fn create_asking(refused: &[(PathBuf, PathBuf)]) -> (Vec<PathBuf>, Option<anyhow::Error>) {
+    static RUN: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let run = RUN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let base = std::env::temp_dir().join(format!("rustyfiles-links-{}-{run}", std::process::id()));
+    let mut failed = None;
+    let mut made = Vec::new();
+    for (n, (dir, links)) in by_folder(refused).into_iter().enumerate() {
+        let from = base.join(n.to_string());
+        let done = (|| -> anyhow::Result<()> {
+            std::fs::create_dir_all(&from)?;
+            let mut files = Vec::new();
+            for (link, target) in &links {
+                let file = from.join(link.file_name().unwrap_or_default());
+                create(&file, target)?;
+                files.push(file);
+            }
+            crate::fileops::copy_asking(&files, &dir)?;
+            Ok(())
+        })();
+        if let Err(e) = done {
+            failed.get_or_insert(e);
+        }
+        made.extend(links.into_iter().map(|(link, _)| link).filter(|l| l.exists()));
+    }
+    let _ = std::fs::remove_dir_all(&base);
+    (made, failed)
+}
+
+/// Shortcuts grouped by the folder they belong in, in the order they came. Pure.
+fn by_folder(links: &[(PathBuf, PathBuf)]) -> Vec<(PathBuf, Vec<(PathBuf, PathBuf)>)> {
+    let mut out: Vec<(PathBuf, Vec<(PathBuf, PathBuf)>)> = Vec::new();
+    for l in links {
+        let Some(dir) = l.0.parent() else { continue };
+        match out.iter_mut().find(|(d, _)| d == dir) {
+            Some((_, v)) => v.push(l.clone()),
+            None => out.push((dir.to_path_buf(), vec![l.clone()])),
+        }
+    }
+    out
 }
 
 pub fn is_access_denied(err: &anyhow::Error) -> bool {
@@ -319,6 +387,16 @@ mod tests {
         assert!(info.args.is_empty());
         assert!(same(&info.working_dir, &dir), "{:?} vs {:?}", info.working_dir, dir);
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// One question for each folder, and the shortcuts keep their order (issue 7547).
+    #[test]
+    fn refused_shortcuts_are_grouped_by_folder() {
+        let l = |a: &str| (PathBuf::from(a), PathBuf::from(r"C:\x\t.exe"));
+        let got = by_folder(&[l(r"C:\A\1.lnk"), l(r"C:\B\2.lnk"), l(r"C:\A\3.lnk")]);
+        assert_eq!(got.len(), 2);
+        assert_eq!(got[0], (PathBuf::from(r"C:\A"), vec![l(r"C:\A\1.lnk"), l(r"C:\A\3.lnk")]));
+        assert_eq!(got[1].1, vec![l(r"C:\B\2.lnk")]);
     }
 
     #[test]

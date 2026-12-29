@@ -21,6 +21,7 @@
 //! both sent to the session that is shown.
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Sender, channel};
 use std::time::Duration;
 
@@ -160,12 +161,16 @@ pub struct ArtState {
     fresh: bool,
     /// Looks at `key` that found no picture.
     misses: u8,
-    next_id: u64,
 }
+
+/// Picture numbers are handed out for the whole process, never per subscription: the panel keeps the picture it drew
+/// while it is hidden, and a fresh subscription numbering from 1 again made a new song's cover look like the kept one,
+/// so the old cover stayed on the new title (#5343).
+static NEXT_ART_ID: AtomicU64 = AtomicU64::new(1);
 
 impl ArtState {
     pub fn new() -> Self {
-        ArtState { next_id: 1, ..Default::default() }
+        ArtState::default()
     }
 
     /// The picture to show now.
@@ -196,8 +201,7 @@ impl ArtState {
         self.key = Some(key);
         match decoded {
             Some((bgra, size)) => {
-                let id = self.next_id;
-                self.next_id += 1;
+                let id = NEXT_ART_ID.fetch_add(1, Ordering::Relaxed);
                 self.art = Some(Arc::new(Artwork { size, bgra, id }));
                 self.fresh = true;
                 self.misses = 0;
@@ -237,6 +241,12 @@ pub fn app_name(aumid: &str) -> String {
         Some(c) => c.to_uppercase().collect::<String>() + chars.as_str(),
         None => String::new(),
     }
+}
+
+/// Whether a session's id is a number that says nothing: desktop Firefox and the browsers made from it name theirs after a hash of
+/// the folder they are installed in ("308046B0AF4A39CB"), so only the shell knows what they are called (issue 5999).
+pub fn is_install_hash(aumid: &str) -> bool {
+    (12..=16).contains(&aumid.len()) && aumid.bytes().all(|b| b.is_ascii_hexdigit()) && aumid.bytes().any(|b| b.is_ascii_digit())
 }
 
 /// BGRA (straight alpha) from RGBA, in place.
@@ -304,6 +314,7 @@ pub fn subscribe(callback: impl Fn(&MediaSnapshot) + Send + Sync + 'static) -> M
             callback(&MediaSnapshot::default());
             return;
         };
+        note_start(&mgr);
         let poke = || {
             let tx = wake.clone();
             move || {
@@ -323,7 +334,7 @@ pub fn subscribe(callback: impl Fn(&MediaSnapshot) + Send + Sync + 'static) -> M
                 Ok(())
             }))
             .ok();
-        let mut state = Reader { wake: wake.clone(), current: None, art: ArtState::new(), pick: None };
+        let mut state = Reader { wake: wake.clone(), current: None, art: ArtState::new(), pick: None, hashed: None };
         let mut last: Option<MediaSnapshot> = None;
         let tell = |s: MediaSnapshot, last: &mut Option<MediaSnapshot>| {
             if last.as_ref() != Some(&s) {
@@ -377,8 +388,72 @@ fn take_off(mgr: &GlobalSystemMediaTransportControlsSessionManager, sessions: Op
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PreviewMedia {
+    pub source: String,
+    pub playing: bool,
+    pub actions: Vec<Transport>,
+}
+
+// Never send a global media key. A browser can have several media sessions under
+// one ID, so only expose actions when there is exactly one matching session.
+pub fn preview_media(win: crate::dock::winops::WinRef, key: &str, action: Option<(&PreviewMedia, Transport)>) -> Option<PreviewMedia> {
+    use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_MULTITHREADED};
+    struct Apartment;
+    impl Drop for Apartment { fn drop(&mut self) { unsafe { CoUninitialize() } } }
+    let _guard = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_ok().then(|| Apartment);
+    if !win.is_still() { return None; }
+    let manager = manager()?;
+    let exe = crate::tasklist::process_exe_path(win.pid);
+    let id = crate::dock::identity::process_aumid(win.pid);
+    // (a browser's installed site runs in the browser's own process, so only its own id tells it: its window never gets the browser's player)
+    let site = key.contains("_crx_");
+    let mut matched = Reader::sessions(&manager).into_iter().filter(|s| {
+        let src = id_of(s);
+        !src.is_empty() && (src.eq_ignore_ascii_case(key)
+            || !site && (id.as_ref().is_some_and(|id| src.eq_ignore_ascii_case(id))
+                || exe.as_ref().is_some_and(|p| is_program_of(&src, p))))
+    });
+    let session = matched.next()?;
+    if matched.next().is_some() { return None; }
+    let info = session.GetPlaybackInfo().ok()?;
+    let playing = info.PlaybackStatus().ok()? == GlobalSystemMediaTransportControlsSessionPlaybackStatus::Playing;
+    let c = info.Controls().ok()?;
+    let toggle = c.IsPlayPauseToggleEnabled().unwrap_or(false);
+    let mut actions = Vec::new();
+    if c.IsPreviousEnabled().unwrap_or(false) { actions.push(Transport::Previous); }
+    if toggle || (if playing { c.IsPauseEnabled() } else { c.IsPlayEnabled() }).unwrap_or(false) { actions.push(Transport::PlayPause); }
+    if c.IsNextEnabled().unwrap_or(false) { actions.push(Transport::Next); }
+    if actions.is_empty() { return None; }
+    let state = PreviewMedia { source: id_of(&session), playing, actions };
+    if let Some((expected, command)) = action {
+        if &state != expected || !state.actions.contains(&command) || !win.is_still() { return None; }
+        let op = match command {
+            Transport::Previous => session.TrySkipPreviousAsync(),
+            Transport::Next => session.TrySkipNextAsync(),
+            Transport::PlayPause if toggle => session.TryTogglePlayPauseAsync(),
+            Transport::PlayPause if playing => session.TryPauseAsync(),
+            Transport::PlayPause => session.TryPlayAsync(),
+        };
+        let _ = op.ok()?.join();
+    }
+    Some(state)
+}
+
 fn manager() -> Option<GlobalSystemMediaTransportControlsSessionManager> {
-    GlobalSystemMediaTransportControlsSessionManager::RequestAsync().ok()?.join().ok()
+    // Windows 10 as the shell shows no player at all and nothing said why: the error goes to the log.
+    GlobalSystemMediaTransportControlsSessionManager::RequestAsync()
+        .and_then(|op| op.join())
+        .map_err(|e| log::warn!("media: Windows' media sessions cannot be asked: {e}"))
+        .ok()
+}
+
+/// Said once when following starts: how many players Windows names.
+fn note_start(mgr: &GlobalSystemMediaTransportControlsSessionManager) {
+    match mgr.GetSessions().and_then(|s| s.Size()) {
+        Ok(n) => log::info!("media: following starts with {n} session(s)"),
+        Err(e) => log::warn!("media: the list of media sessions cannot be read: {e}"),
+    }
 }
 
 /// Whether a window of the program at `exe` is the player of a session called `aumid`: programs that are no packaged apps name
@@ -425,7 +500,7 @@ pub fn read_once() -> MediaSnapshot {
     init_mta();
     let Some(mgr) = manager() else { return MediaSnapshot::default() };
     let (tx, _rx) = channel::<Msg>();
-    Reader { wake: tx, current: None, art: ArtState::new(), pick: None }.read(&mgr)
+    Reader { wake: tx, current: None, art: ArtState::new(), pick: None, hashed: None }.read(&mgr)
 }
 
 /// What the thread keeps between two readings: the session its handlers are on, and the artwork it has decoded.
@@ -435,6 +510,8 @@ struct Reader {
     art: ArtState,
     /// The program (its AppUserModelID) the user turned the card to; `None`: the one the system calls current.
     pick: Option<String>,
+    /// The last install-hash id and the name the shell gave for it, so the shell is asked once and not at every reading.
+    hashed: Option<(String, String)>,
 }
 
 fn id_of(s: &GlobalSystemMediaTransportControlsSession) -> String {
@@ -467,6 +544,21 @@ impl Reader {
         let all = Self::sessions(mgr);
         let shown = self.current.as_ref().and_then(|(_, id, ..)| all.iter().position(|s| id_of(s) == *id));
         self.pick = next_source(all.len(), shown).and_then(|i| all.get(i)).map(id_of);
+    }
+
+    /// What the card calls the program of this session. Empty when nothing is known: the card then says "Now playing".
+    fn label(&mut self, id: &str) -> String {
+        if !is_install_hash(id) {
+            return app_name(id);
+        }
+        if let Some((known, name)) = &self.hashed
+            && known == id
+        {
+            return name.clone();
+        }
+        let Some(name) = crate::dock::pins::packaged_name(id) else { return String::new() };
+        self.hashed = Some((id.to_string(), name.clone()));
+        name
     }
 
     fn read(&mut self, mgr: &GlobalSystemMediaTransportControlsSessionManager) -> MediaSnapshot {
@@ -507,7 +599,7 @@ impl Reader {
                 .unwrap_or(0);
             self.current = Some((session.clone(), id.clone(), t1, t2, t3));
         }
-        let app = app_name(&id);
+        let app = self.label(&id);
         let (playing, can_previous, can_next, can_toggle, can_seek) = match session.GetPlaybackInfo() {
             Ok(info) => {
                 let c = info.Controls().ok();
@@ -658,6 +750,17 @@ mod tests {
     }
 
     #[test]
+    fn a_browsers_install_hash_is_told_from_a_programs_name() {
+        assert!(is_install_hash("308046B0AF4A39CB")); // Firefox
+        assert!(is_install_hash("F0DC299D809B9700")); // Zen
+        assert!(!is_install_hash("Spotify.exe"));
+        assert!(!is_install_hash("MSEdge"));
+        assert!(!is_install_hash("Chrome"));
+        assert!(!is_install_hash("DeadBeefCafe"));
+        assert!(!is_install_hash(""));
+    }
+
+    #[test]
     fn red_and_blue_swap_and_green_and_alpha_stay() {
         let mut px = [1u8, 2, 3, 4, 10, 20, 30, 40];
         rgba_to_bgra(&mut px);
@@ -737,6 +840,18 @@ mod tests {
         a.clear();
         assert!(a.picture().is_none());
         assert!(a.needs_decode(&key("Chrome", "Video")));
+    }
+
+    #[test]
+    fn a_reopened_panel_never_gets_the_picture_number_it_kept_from_before() {
+        // the panel hides with a cover drawn, the song changes, the panel opens on a fresh subscription (#5343):
+        // the new cover must not carry the number of the kept one, or the panel sees no change and keeps drawing it
+        let mut before = ArtState::new();
+        before.offer(key("Spotify", "Bir"), pic(1));
+        let kept = before.picture().unwrap().id;
+        let mut after = ArtState::new();
+        after.offer(key("Spotify", "Iki"), pic(2));
+        assert_ne!(after.picture().unwrap().id, kept);
     }
 
     #[test]

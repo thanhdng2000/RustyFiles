@@ -34,6 +34,15 @@ fn answers(one: bool) -> Vec<(&'static str, &'static str, Answer)> {
 }
 const FIRST_PICK: usize = 0;
 
+/// [`answers`] for this question as upstream offers it: no "Replace" for a folder (it would merge), no other name for a cloud copy.
+fn answers_for(v: &OpView) -> Vec<(&'static str, &'static str, Answer)> {
+    let mut list = answers(v.question == Some(1) && !v.cloud_transfer);
+    if v.folder_conflict {
+        list.retain(|a| a.2 != Answer::Replace);
+    }
+    list
+}
+
 fn answer(ops: &Entity<Ops>, id: u64, what: Answer, window: &mut Window, cx: &mut App) {
     let resolve = match what {
         Answer::Replace => Resolve::Replace,
@@ -99,7 +108,7 @@ impl QuestionKeyboard {
         if self.id != Some(id) {
             return d;
         }
-        let list = answers(v.question == Some(1));
+        let list = answers_for(v);
         let choice = self.choice.clone();
         let ops = ops.clone();
         d.track_focus(&self.focus).on_key_down(move |event: &KeyDownEvent, window, cx| {
@@ -121,12 +130,12 @@ impl QuestionKeyboard {
     }
 
     /// The answer buttons: the picked one marked while the question has the keyboard, else upstream's own buttons.
-    pub(crate) fn buttons(&self, ops: &Entity<Ops>, p: &Palette, v: &OpView, window: &Window) -> Vec<AnyElement> {
+    pub(crate) fn buttons(&self, ops: &Entity<Ops>, p: &Palette, v: &OpView, window: &Window, chosen: crate::settings::ConflictPrimary) -> Vec<AnyElement> {
         let id = v.id;
         if self.id != Some(id) || !self.focus.is_focused(window) || !window.is_window_active() {
-            return answer_buttons(ops, p, v);
+            return answer_buttons(ops, p, v, chosen);
         }
-        let list = answers(v.question == Some(1));
+        let list = answers_for(v);
         let selected = self.choice.get().min(list.len() - 1);
         list.into_iter()
             .enumerate()

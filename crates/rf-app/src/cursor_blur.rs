@@ -42,22 +42,23 @@ pub static MAIN_OWNER: AtomicBool = AtomicBool::new(false);
 fn owner(s: &Settings) -> bool {
     if crate::background::DOCK_PROCESS.load(Ordering::Relaxed) {
         // (the shell's own Dock runs with its switch on whatever the file says: dock::parts::hold_on_as_shell)
-        return s.dock_enabled || std::env::var_os(rf_win::shellhost::ready::VAR).is_some();
+        return crate::dock::parts::host_wanted(s) || std::env::var_os(rf_win::shellhost::ready::VAR).is_some();
     }
-    MAIN_OWNER.load(Ordering::Relaxed) && !s.dock_enabled
+    MAIN_OWNER.load(Ordering::Relaxed) && !crate::dock::parts::host_wanted(s)
 }
 
 /// The settings of the helper, from rustyfiles' settings (clamped to what the helper takes).
 pub fn params(s: &Settings) -> Params {
     Params::parse(
         &format!(
-            "opacity={} length={} minspeed={} hide={} blur={} shake={}",
+            "opacity={} length={} minspeed={} hide={} blur={} shake={} shakesize={}",
             s.cursor_blur_opacity,
             s.cursor_blur_length,
             s.cursor_blur_speed,
             u8::from(s.cursor_blur_hide),
             u8::from(s.cursor_blur),
-            u8::from(s.cursor_shake)
+            u8::from(s.cursor_shake),
+            s.cursor_shake_size
         ),
         Params::default(),
     )
@@ -237,9 +238,11 @@ mod tests {
         s.cursor_blur_opacity = 250;
         s.cursor_blur_length = 120;
         s.cursor_blur_speed = 40;
-        assert_eq!(params(&s).line(), "opacity=100 length=120 minspeed=40 hide=1 hidespeed=30 blur=0 shake=0");
+        assert_eq!(params(&s).line(), "opacity=100 length=120 minspeed=40 hide=1 hidespeed=30 blur=0 shake=0 shakesize=35");
         s.cursor_shake = true;
         assert!(params(&s).shake && !params(&s).blur);
+        s.cursor_shake_size = 80;
+        assert_eq!(params(&s).shake_size, 80);
         s.cursor_blur_hide = false;
         assert!(!params(&s).hide);
     }
