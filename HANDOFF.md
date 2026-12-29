@@ -2,6 +2,11 @@
 
 Quy tắc: sau mỗi thay đổi, tự cập nhật file này và CLAUDE.md. Mục mới nhất ở trên. Hành vi Commander mode và vị trí mã: `docs/custom-release.vi.md`.
 
+## Phát hành ngày 2026-12-29: `v1.3.5-commander.3`
+
+- Tag ở `3093e1ba` (bỏ chức năng đổi HEIC → JPG của Ferry). Pre-release, có x64 + ARM64, VirusTotal qua, ghi chú tiếng Việt đã gắn. Job Linux hỏng như mọi lần.
+- Không cài đè bản build ở máy (lý do semver như trên); người dùng cập nhật qua Check for updates.
+
 ## Cập nhật ngày 2026-12-29 (bỏ chức năng đổi HEIC → JPG của Ferry; chưa build, chưa cài)
 
 - Theo yêu cầu "bỏ luôn chức năng convert file trong setting": gỡ hai công tắc "Convert HEIC photos to JPG" và "Send the HEIC originals to the Recycle Bin" ở dưới thẻ thiết bị tin cậy, cùng toàn bộ mã đổi ảnh. Còn lại duy nhất dòng "Files from this device" (thư mục nhận riêng theo thiết bị).
