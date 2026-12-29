@@ -93,6 +93,105 @@ pub(crate) fn convert_arrived(paths: &[PathBuf], delete: bool) -> Vec<PathBuf> {
     made
 }
 
+/// `map` without device `id`. Pure.
+fn without(map: &BTreeMap<String, CommanderFerryDevice>, id: &str) -> BTreeMap<String, CommanderFerryDevice> {
+    map.iter().filter(|(k, _)| k.as_str() != id).map(|(k, v)| (k.clone(), v.clone())).collect()
+}
+
+/// Forget on a trusted device: its own folder and HEIC choices go with it.
+pub(crate) fn forget(id: &str, cx: &mut gpui::App) {
+    let id = id.to_string();
+    if cx.global::<Settings>().commander_ferry_devices.contains_key(&id) {
+        crate::settings::update(cx, move |s| s.commander_ferry_devices = without(&s.commander_ferry_devices, &id));
+    }
+}
+
+/// Changes device `id`'s values (an entry made when it has none; one left with nothing set is dropped).
+fn edit(id: &str, cx: &mut gpui::App, change: impl FnOnce(&mut CommanderFerryDevice) + 'static) {
+    let id = id.to_string();
+    crate::settings::update(cx, move |s| {
+        let mut dev = s.commander_ferry_devices.remove(&id).unwrap_or_default();
+        change(&mut dev);
+        if dev != CommanderFerryDevice::default() {
+            s.commander_ferry_devices.insert(id, dev);
+        }
+    });
+}
+
+/// The rows under a trusted device's card on Ferry's page, with Commander mode on: its folder, "Convert HEIC photos to JPG" and,
+/// with that on, where the originals go.
+pub(crate) fn device_rows(peer_id: &str, shared_inbox: &Path, p: &crate::theme::Palette, cx: &gpui::App) -> Vec<gpui::AnyElement> {
+    use crate::settings_view::{button, card, switch};
+    use crate::t;
+    use gpui::{IntoElement, ParentElement, Styled};
+    use rf_ui::{IconName as L, h_flex};
+    if !crate::commander::enabled() {
+        return Vec::new();
+    }
+    let dev = cx.global::<Settings>().commander_ferry_devices.get(peer_id).cloned().unwrap_or_default();
+    let own = !dev.inbox.trim().is_empty();
+    let shown = if own { dev.inbox.clone() } else { format!("{} {}", shared_inbox.display(), t!("(ortak)")) };
+    let key = |what: &str| gpui::ElementId::Name(format!("cf-{what}-{peer_id}").into());
+    let mut rows = Vec::new();
+    let id = peer_id.to_string();
+    let reset = {
+        let id = id.clone();
+        move |_: &mut gpui::Window, cx: &mut gpui::App| edit(&id, cx, |d| d.inbox.clear())
+    };
+    let pick = {
+        let id = id.clone();
+        move |_: &mut gpui::Window, cx: &mut gpui::App| {
+            let (tx, rx) = futures::channel::oneshot::channel::<Option<PathBuf>>();
+            let title = t!("Bu cihazdan gelen dosyaların klasörünü seçin");
+            rf_win::sta::run(move |owner| {
+                let _ = tx.send(rf_win::dialogs::pick(owner, title, rf_win::dialogs::Pick::Folder));
+            });
+            let id = id.clone();
+            cx.spawn(async move |cx| {
+                if let Ok(Some(path)) = rx.await {
+                    let _ = cx.update(|cx| edit(&id, cx, move |d| d.inbox = path.to_string_lossy().into_owned()));
+                }
+            })
+            .detach();
+        }
+    };
+    rows.push(card(
+        p,
+        L::FolderDown,
+        t!("Bu cihazdan gelen dosyalar"),
+        Some(shown.as_str()),
+        h_flex()
+            .gap_2()
+            .children(own.then(|| button(key("reset"), p, t!("Varsayılan"), reset)))
+            .child(button(key("pick"), p, t!("Değiştir…"), pick))
+            .into_any_element(),
+    ));
+    let on = dev.heic_to_jpg;
+    let toggle = {
+        let id = id.clone();
+        move |_: &mut gpui::Window, cx: &mut gpui::App| edit(&id, cx, move |d| d.heic_to_jpg = !on)
+    };
+    rows.push(card(
+        p,
+        L::Image,
+        t!("HEIC fotoğrafları JPG'ye çevir"),
+        Some(t!("Kalite 95; çekim tarihi ve konum korunur. Windows'ta HEIF ve HEVC uzantıları yüklü olmalı.")),
+        switch(key("heic"), p, on, toggle),
+    ));
+    if on {
+        let delete = dev.delete_heic;
+        let toggle = move |_: &mut gpui::Window, cx: &mut gpui::App| edit(&id, cx, move |d| d.delete_heic = !delete);
+        rows.push(card(
+            p,
+            L::Trash,
+            t!("HEIC asıllarını Geri Dönüşüm Kutusu'na gönder"),
+            Some(t!("Kapalıyken asıllar JPG'nin yanındaki HEIC klasörüne taşınır.")),
+            switch(key("delete"), p, delete, toggle),
+        ));
+    }
+    rows
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -172,6 +271,15 @@ mod tests {
         note_sender(77, "dev-f");
         assert_eq!(take_sender(77).as_deref(), Some("dev-f"));
         assert_eq!(take_sender(77), None);
+    }
+
+    #[test]
+    fn forget_drops_the_device() {
+        let mut map = BTreeMap::new();
+        map.insert("a".to_string(), CommanderFerryDevice { inbox: "F:\\A".into(), ..Default::default() });
+        map.insert("b".to_string(), CommanderFerryDevice::default());
+        let left = without(&map, "a");
+        assert_eq!(left.keys().collect::<Vec<_>>(), vec!["b"]);
     }
 
     #[test]

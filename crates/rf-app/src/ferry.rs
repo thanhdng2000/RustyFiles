@@ -1033,9 +1033,12 @@ pub(crate) fn page(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
                     {
                         log::warn!("ferry: cannot forget a device: {e}");
                     }
+                    crate::commander_ferry::forget(&id, cx); // fork
                     cx.refresh_windows();
                 }),
             ));
+            // fork, Commander mode: the device's own folder and HEIC switch (`commander_ferry::device_rows`, nothing with the mode off)
+            v.extend(crate::commander_ferry::device_rows(&peer.id, &inbox_of(cx.global::<Settings>()), p, cx));
         }
     }
     v

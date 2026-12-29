@@ -2,6 +2,18 @@
 
 Quy tắc: sau mỗi thay đổi, tự cập nhật file này và CLAUDE.md. Mục mới nhất ở trên. Hành vi Commander mode và vị trí mã: `docs/custom-release.vi.md`.
 
+## Cập nhật ngày 2026-12-29 (Ferry: thư mục nhận theo thiết bị, HEIC → JPG; chưa build, chưa cài)
+
+- Theo yêu cầu: trong Commander mode, mỗi thiết bị tin cậy của Ferry (Settings → Add-ons → Ferry → Trusted devices) có thêm các dòng dưới thẻ của nó:
+  - "Files from this device": thư mục riêng, kèm nút Default / Change…; trống thì dùng thư mục chung.
+  - "Convert HEIC photos to JPG": chất lượng 95, giữ EXIF (ngày chụp, vị trí), xoay đúng chiều.
+  - Khi bật đổi: "Send the HEIC originals to the Recycle Bin". Tắt thì file gốc chuyển vào thư mục `HEIC` cạnh JPG.
+- Mã: `commander_ferry.rs` (thiết lập, giao diện, chạy đổi ngầm sau khi nhận xong), `rf-win/src/commander_heic.rs` (tìm, đổi, cất HEIC), hook một dòng trong `ferry.rs`, `settings.rs`, `lib.rs`. `rf-nearby` thêm method mặc định `NearbyListener::inbox_for` cho file nhận tự động; bản macOS không phải sửa.
+- Bấm Forget một thiết bị thì thiết lập riêng của nó cũng bị xóa. Thư mục trên ổ không còn (USB đã rút) thì file về thư mục chung.
+- Test: `commander_ferry` 8/8, `commander_heic` 3/3, rf-nearby qua, test settings/i18n/ferry 55/55.
+- **Máy này không đổi được HEIC thật**: có HEIF Image Extensions nhưng thiếu **HEVC Video Extensions**. Một ảnh HEIC thật (`heix`) báo "no decodable detail image" và được giữ nguyên, đúng thiết kế. Muốn đổi được phải cài HEVC Video Extensions (Microsoft Store; bản "from Device Manufacturer" miễn phí).
+- Chưa thử: chưa nhận file thật từ iPhone/laptop; chưa chụp được giao diện (các dòng chỉ hiện khi đã có thiết bị ghép đôi, cần xem trên máy thật).
+
 ## Cập nhật ngày 2026-12-29 (gộp upstream 1.3.5)
 
 - Gộp `upstream/main` (`7aabae94`, bản 1.3.5 chính thức, khoảng 20 bản vá bảo mật) vào `custom/commander-keyboard`: commit merge `9e3d2b17`, 3.611 commit mới (2.133 không phải merge). Chưa push, chưa phát hành.

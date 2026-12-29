@@ -1584,6 +1584,12 @@ pub const EN: &[(&str, &str)] = &[
     // fork: Commander mode (commander.rs)
     ("Commander modu", "Commander mode"),
     ("Bu cihazdan gelen dosyalar", "Files from this device"),
+    ("(ortak)", "(shared)"),
+    ("Bu cihazdan gelen dosyaların klasörünü seçin", "Choose the folder for this device's files"),
+    ("HEIC fotoğrafları JPG'ye çevir", "Convert HEIC photos to JPG"),
+    ("Kalite 95; çekim tarihi ve konum korunur. Windows'ta HEIF ve HEVC uzantıları yüklü olmalı.", "Quality 95; the date taken and the place are kept. Windows needs the HEIF and HEVC extensions."),
+    ("HEIC asıllarını Geri Dönüşüm Kutusu'na gönder", "Send the HEIC originals to the Recycle Bin"),
+    ("Kapalıyken asıllar JPG'nin yanındaki HEIC klasörüne taşınır.", "Off: the originals move to a HEIC folder beside the JPGs."),
     ("İki panelli klavye düzeni: [..] satırı, işaretlerden ayrı imleç, F3–F8 çubuğu ve Tab ile odak gezintisi. Kapalıyken her şey özgün sürümdeki gibidir.", "Two-pane keyboard workflow: [..] row, cursor separate from marks, F3–F8 bar and Tab focus cycling. Off: everything works as in the original version."),
     ("Yenile  (Ctrl+R)", "Refresh  (Ctrl+R)"),
     ("İmleci taşı (işaretler kalır)", "Move the cursor (marks stay)"),
