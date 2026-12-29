@@ -294,8 +294,8 @@ fn on_event(ev: Ev, cx: &mut App) {
             }
         }
         Ev::Finished(transfer, result) => {
-            // fork: Commander mode turns a device's HEIC photos into JPG (`commander_ferry::finished`)
-            crate::commander_ferry::finished(transfer, result.ok, &result.paths, cx);
+            // fork: Commander mode turns a device's HEIC photos into JPG after the arrival is marked (`commander_ferry::finished`)
+            crate::commander_ferry::finished(transfer, result.ok, &result.paths);
             let from = cx.global_mut::<Ferry>().incoming.remove(&transfer);
             if let Some(from) = from
                 && result.ok
@@ -583,12 +583,20 @@ fn incoming_started(offer: &Offer, cx: &mut App) {
 fn arrived(transfer: u64, from: String, paths: Vec<String>, cx: &mut App) {
     let referrer = format!("ferry://{from}");
     let marked = paths.clone();
+    let thread_referrer = referrer.clone();
     std::thread::spawn(move || {
         for p in &marked {
-            mark_tree(std::path::Path::new(p), &referrer);
+            mark_tree(std::path::Path::new(p), &thread_referrer);
         }
+        crate::commander_ferry::after_marking(transfer, &thread_referrer); // fork: Commander mode's HEIC to JPG
     });
     let Some(first) = paths.first().cloned() else { return };
+    // (fork: photos about to be converted move: the toast opens their folder instead)
+    let first = if crate::commander_ferry::converts(transfer) {
+        std::path::Path::new(&first).parent().map(|d| d.to_string_lossy().into_owned()).unwrap_or(first)
+    } else {
+        first
+    };
     if !toasts_usable() {
         return;
     }

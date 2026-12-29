@@ -12,6 +12,18 @@ Quy tắc: sau mỗi thay đổi, tự cập nhật file này và CLAUDE.md. M�
 - Bấm Forget một thiết bị thì thiết lập riêng của nó cũng bị xóa. Thư mục trên ổ không còn (USB đã rút) thì file về thư mục chung.
 - Test: `commander_ferry` 8/8, `commander_heic` 3/3, rf-nearby qua, test settings/i18n/ferry 55/55.
 - **Máy này không đổi được HEIC thật**: có HEIF Image Extensions nhưng thiếu **HEVC Video Extensions**. Một ảnh HEIC thật (`heix`) báo "no decodable detail image" và được giữ nguyên, đúng thiết kế. Muốn đổi được phải cài HEVC Video Extensions (Microsoft Store; bản "from Device Manufacturer" miễn phí).
+- Review độc lập: không có lỗi nghiêm trọng. Đã sửa 2 điểm quan trọng:
+  - Thư mục trên ổ mạng không còn làm treo cửa sổ: chỉ xem danh sách ổ (`GetLogicalDrives`), không đụng vào đĩa.
+  - Việc đổi ảnh chạy sau khi file được đánh dấu "tải từ nơi khác" (Mark of the Web), trên chính luồng đánh dấu đó; JPG cũng được đánh dấu; thông báo nhận xong mở thư mục thay vì file sắp bị chuyển; việc chuyển file gốc thử lại khoảng 2 giây nếu file đang bị giữ.
+- **Chưa kiểm chứng: ảnh dọc của iPhone có ra JPG đúng chiều không.** Bộ giải mã HEIF của Windows phải tự xoay ảnh; máy này không có HEVC nên chưa thử được. Trước khi bật "Send the HEIC originals to the Recycle Bin", hãy thử với một ảnh dọc (để mặc định giữ gốc trong thư mục `HEIC`).
+- Để sau (nhỏ):
+  - Forget lỗi ở Ferry vẫn xóa thiết lập riêng.
+  - Thiết bị bị bỏ tin cậy bằng cách khác thì thiết lập riêng vẫn còn.
+  - Cảnh báo thiếu codec in một dòng cho mỗi file.
+  - Lỗi khi đưa vào Thùng rác không được báo; việc xóa đó còn vào danh sách Ctrl+Z.
+  - Thư mục `HEIC` có sẵn trong thư mục được gửi cũng bị đổi.
+  - Thư mục không tạo được (không có quyền) làm lỗi cả lần nhận.
+  - Đổi ảnh không có tiến trình, không hủy được.
 - Chưa thử: chưa nhận file thật từ iPhone/laptop; chưa chụp được giao diện (các dòng chỉ hiện khi đã có thiết bị ghép đôi, cần xem trên máy thật).
 
 ## Cập nhật ngày 2026-12-29 (gộp upstream 1.3.5)

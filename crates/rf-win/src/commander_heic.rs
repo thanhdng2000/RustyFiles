@@ -52,6 +52,28 @@ pub fn to_jpg(source: &Path) -> anyhow::Result<PathBuf> {
     Ok(rf_convert::write_new(dir, &rf_convert::target_name(source, "jpg"), &bytes)?)
 }
 
+/// Whether `dir` can take files without probing the disk: a drive letter is looked up in `drives` (`GetLogicalDrives`'s mask), a
+/// network path counts as there (asking a sleeping NAS can take tens of seconds; making the folder decides). Pure.
+pub fn reachable(dir: &Path, drives: u32) -> bool {
+    let text = dir.to_string_lossy();
+    if text.starts_with("\\\\") {
+        return true;
+    }
+    let mut chars = text.chars();
+    match (chars.next(), chars.next(), chars.next()) {
+        (Some(letter), Some(':'), Some('\\' | '/')) if letter.is_ascii_alphabetic() => {
+            let bit = letter.to_ascii_uppercase() as u32 - 'A' as u32;
+            drives & (1 << bit) != 0
+        }
+        _ => false,
+    }
+}
+
+/// [`reachable`] with this PC's drives now (no disk is touched).
+pub fn reachable_now(dir: &Path) -> bool {
+    reachable(dir, unsafe { windows::Win32::Storage::FileSystem::GetLogicalDrives() })
+}
+
 /// Moves `source` into a `HEIC` folder beside it (made when missing), under " (2)" and so on when its name is taken there.
 pub fn put_aside(source: &Path) -> anyhow::Result<PathBuf> {
     let dir = source.parent().ok_or_else(|| anyhow::anyhow!("{} has no folder", source.display()))?.join("HEIC");
@@ -62,8 +84,22 @@ pub fn put_aside(source: &Path) -> anyhow::Result<PathBuf> {
         let name = if n == 1 { format!("{stem}{ext}") } else { format!("{stem} ({n}){ext}") };
         let to = dir.join(name);
         if std::fs::symlink_metadata(&to).is_err() {
-            std::fs::rename(source, &to)?;
-            return Ok(to);
+            // another program may hold the new file for a moment (the indexer, an antivirus, the Mark of the Web being written):
+            // asked again for about two seconds before giving up
+            let mut tries = 0;
+            loop {
+                match std::fs::rename(source, &to) {
+                    Ok(()) => return Ok(to),
+                    Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied || e.raw_os_error() == Some(32) => {
+                        tries += 1;
+                        if tries == 20 {
+                            return Err(e.into());
+                        }
+                        std::thread::sleep(std::time::Duration::from_millis(100));
+                    }
+                    Err(e) => return Err(e.into()),
+                }
+            }
         }
     }
     unreachable!("the loop over names only ends by returning")
@@ -103,6 +139,33 @@ mod tests {
         assert_eq!(std::fs::read(dir.join("HEIC").join("x.heic")).unwrap(), b"one");
         assert!(!dir.join("x.heic").exists());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A file another program holds for a moment (the indexer, an antivirus, the Mark of the Web being written) still moves.
+    #[test]
+    fn put_aside_waits_for_a_file_held_for_a_moment() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let dir = temp("held");
+        let file = dir.join("held.heic");
+        std::fs::write(&file, b"x").unwrap();
+        let hold = std::fs::OpenOptions::new().read(true).share_mode(0).open(&file).unwrap();
+        let t = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            drop(hold);
+        });
+        assert_eq!(put_aside(&file).unwrap(), dir.join("HEIC").join("held.heic"));
+        t.join().unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A drive letter is asked of the drive list (no disk is touched); a network path is never probed.
+    #[test]
+    fn reachable_reads_the_drive_list_and_never_probes_the_network() {
+        let c_and_f = (1 << 2) | (1 << 5);
+        assert!(reachable(Path::new("F:\\Phone"), c_and_f));
+        assert!(!reachable(Path::new("Q:\\Phone"), c_and_f));
+        assert!(reachable(Path::new("\\\\nas\\photos\\iPhone"), 0));
+        assert!(!reachable(Path::new("relative\\dir"), c_and_f));
     }
 
     /// The JPG lands beside its source under a free name, upright, with orientation 1 in its EXIF.

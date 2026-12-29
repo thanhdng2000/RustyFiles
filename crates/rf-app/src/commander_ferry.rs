@@ -31,8 +31,8 @@ pub(crate) fn inbox_for(id: &str) -> Option<PathBuf> {
     if dir.as_os_str().is_empty() {
         return None;
     }
-    let root = dir.ancestors().last().map(Path::to_path_buf).unwrap_or_default();
-    if dir.is_absolute() && root.exists() {
+    // (the drive list, not the disk: a sleeping network drive must not hold Ferry's threads or the window)
+    if rf_win::commander_heic::reachable_now(&dir) {
         Some(dir)
     } else {
         log::warn!("ferry: {} is not reachable; the shared folder takes this device's files", dir.display());
@@ -57,13 +57,36 @@ fn take_sender(transfer: u64) -> Option<String> {
     SENDERS.lock().unwrap_or_else(|e| e.into_inner()).remove(&transfer)
 }
 
-/// A transfer ended: when it arrived whole from a device with "Convert HEIC to JPG" on, its HEIC photos are converted in the
-/// background (`convert_arrived`).
-pub(crate) fn finished(transfer: u64, ok: bool, paths: &[String], cx: &mut gpui::App) {
+/// The conversions due once a transfer's arrival is marked: its paths and whether the originals go to the Recycle Bin.
+static PENDING: Mutex<BTreeMap<u64, (Vec<PathBuf>, bool)>> = Mutex::new(BTreeMap::new());
+
+/// A transfer ended: when it arrived whole from a device with "Convert HEIC to JPG" on, its conversion waits for the arrival's
+/// marking (`after_marking`), so the Mark of the Web is written before an original moves and the JPGs get it too.
+pub(crate) fn finished(transfer: u64, ok: bool, paths: &[String]) {
     let Some(id) = take_sender(transfer) else { return };
     let Some(dev) = device(&id).filter(|d| d.heic_to_jpg && ok) else { return };
     let paths: Vec<PathBuf> = paths.iter().map(PathBuf::from).collect();
-    cx.background_executor().spawn(async move { convert_arrived(&paths, dev.delete_heic); }).detach();
+    PENDING.lock().unwrap_or_else(|e| e.into_inner()).insert(transfer, (paths, dev.delete_heic));
+}
+
+fn take_pending(transfer: u64) -> Option<(Vec<PathBuf>, bool)> {
+    PENDING.lock().unwrap_or_else(|e| e.into_inner()).remove(&transfer)
+}
+
+/// Whether `transfer`'s photos are about to be converted (the arrival toast then opens their folder, not a file that moves).
+pub(crate) fn converts(transfer: u64) -> bool {
+    PENDING.lock().unwrap_or_else(|e| e.into_inner()).contains_key(&transfer)
+}
+
+/// On the arrival's own marking thread, once it marked what came: the conversion of `transfer`, if one is due, and the Mark of
+/// the Web (`referrer`) on the JPGs it made. Blocks.
+pub(crate) fn after_marking(transfer: u64, referrer: &str) {
+    let Some((paths, delete)) = take_pending(transfer) else { return };
+    for jpg in convert_arrived(&paths, delete) {
+        if let Err(e) = rf_win::fileinfo::mark_downloaded(&jpg, referrer) {
+            log::info!("ferry: cannot mark {}: {e}", jpg.display());
+        }
+    }
 }
 
 /// Turns every HEIC photo among `paths` (folders too) into a JPG beside it; each original that got its JPG goes to a `HEIC`
@@ -271,6 +294,23 @@ mod tests {
         note_sender(77, "dev-f");
         assert_eq!(take_sender(77).as_deref(), Some("dev-f"));
         assert_eq!(take_sender(77), None);
+    }
+
+    /// The conversion waits for the arrival's marking (it runs after it, on that thread): a failed transfer leaves nothing behind.
+    #[test]
+    fn a_finished_transfer_hands_its_conversion_to_the_marking() {
+        let _g = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        let mut s = settings(true, "dev-g", "");
+        s.commander_ferry_devices.get_mut("dev-g").unwrap().heic_to_jpg = true;
+        sync(&s);
+        note_sender(91, "dev-g");
+        finished(91, true, &["F:\\x.heic".to_string()]);
+        assert_eq!(take_pending(91), Some((vec![PathBuf::from("F:\\x.heic")], false)));
+        note_sender(92, "dev-g");
+        finished(92, false, &["F:\\y.heic".to_string()]);
+        assert_eq!(take_pending(92), None);
+        assert_eq!(take_sender(92), None);
+        assert!(converts(93) == false);
     }
 
     #[test]
