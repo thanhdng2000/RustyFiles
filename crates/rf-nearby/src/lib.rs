@@ -174,6 +174,12 @@ pub trait NearbyListener: Send + Sync {
     /// A speed test with `peer` ended ([`Nearby::measure_speed`]); `peers_changed` follows with the new estimate.
     fn speed_measured(&self, peer: String, result: SpeedResult);
     fn status(&self, status: NetStatus);
+    /// The folder for the files of device `peer` taken without asking ([`Config::auto_accept_trusted`]); `None`: [`Config::inbox`].
+    /// Asked on the crate's own threads, once per transfer. (Added by the rustyfiles Commander fork: a folder per device.)
+    fn inbox_for(&self, peer: &str) -> Option<String> {
+        let _ = peer;
+        None
+    }
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -835,5 +841,30 @@ mod crossing_tests {
         // the connection b opened: both let it go
         assert!(!crossing_winner(b, a, true));
         assert!(!crossing_winner(a, b, false));
+    }
+}
+
+#[cfg(test)]
+mod inbox_for_tests {
+    use super::*;
+
+    struct Quiet;
+    impl NearbyListener for Quiet {
+        fn peers_changed(&self, _: Vec<Peer>) {}
+        fn offer(&self, _: Offer) {}
+        fn receiving(&self, _: Offer) {}
+        fn progress(&self, _: u64, _: u64, _: u64) {}
+        fn finished(&self, _: u64, _: TransferResult) {}
+        fn pairing_code(&self, _: String, _: String) {}
+        fn paired(&self, _: String, _: bool) {}
+        fn visibility_changed(&self, _: Visibility) {}
+        fn speed_measured(&self, _: String, _: SpeedResult) {}
+        fn status(&self, _: NetStatus) {}
+    }
+
+    /// A listener that does not choose (the macOS app's) leaves every device's files in `Config::inbox`.
+    #[test]
+    fn a_listener_without_inbox_for_gives_none() {
+        assert_eq!(Quiet.inbox_for("x"), None);
     }
 }

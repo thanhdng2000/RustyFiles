@@ -40,6 +40,11 @@ pub(crate) fn inbox_for(id: &str) -> Option<PathBuf> {
     }
 }
 
+/// Where a transfer from device `id` goes: its own folder, else `shared` (the Received files folder).
+pub(crate) fn inbox_or(id: &str, shared: PathBuf) -> PathBuf {
+    inbox_for(id).unwrap_or(shared)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -79,6 +84,15 @@ mod tests {
         let Some(letter) = ('D'..='Z').rev().find(|l| !Path::new(&format!("{l}:\\")).exists()) else { return };
         sync(&settings(true, "dev-c", &format!("{letter}:\\Phone")));
         assert_eq!(inbox_for("dev-c"), None);
+    }
+
+    #[test]
+    fn inbox_or_prefers_the_devices_folder() {
+        let _g = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        let here = std::env::temp_dir();
+        sync(&settings(true, "dev-e", &here.to_string_lossy()));
+        assert_eq!(inbox_or("dev-e", PathBuf::from("F:\\Shared")), here);
+        assert_eq!(inbox_or("dev-unknown", PathBuf::from("F:\\Shared")), PathBuf::from("F:\\Shared"));
     }
 
     #[test]

@@ -365,7 +365,8 @@ async fn receive(
             total_bytes: total,
         };
         inner.listener.receiving(offer);
-        Some(PathBuf::from(&inner.cfg.inbox))
+        // (the listener may name this device's own folder: `NearbyListener::inbox_for`)
+        Some(PathBuf::from(inner.listener.inbox_for(&hello.id).unwrap_or_else(|| inner.cfg.inbox.clone())))
     } else {
         let offer = Offer {
             id: inner.next_id(),

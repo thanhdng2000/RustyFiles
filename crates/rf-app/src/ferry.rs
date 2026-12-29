@@ -59,6 +59,10 @@ impl NearbyListener for Listener {
     fn receiving(&self, offer: Offer) {
         let _ = self.0.unbounded_send(Ev::Receiving(offer));
     }
+    // fork: Commander mode gives a trusted device its own folder (`commander_ferry::inbox_for`)
+    fn inbox_for(&self, peer: &str) -> Option<String> {
+        crate::commander_ferry::inbox_for(peer).map(|d| d.to_string_lossy().into_owned())
+    }
     fn progress(&self, transfer: u64, done: u64, total: u64) {
         let _ = self.0.unbounded_send(Ev::Progress(transfer, done, total));
     }
@@ -277,7 +281,8 @@ fn on_event(ev: Ev, cx: &mut App) {
         }
         Ev::Offer(offer) => ask(Question::Offer(offer), cx),
         Ev::Receiving(offer) => {
-            let dest = inbox_of(cx.global::<Settings>());
+            // (fork: the device's own folder in Commander mode, as `Listener::inbox_for` told the crate)
+            let dest = crate::commander_ferry::inbox_or(&offer.from_id, inbox_of(cx.global::<Settings>()));
             cx.global_mut::<Ferry>().incoming.insert(offer.transfer, offer.from_name.clone());
             incoming_started(&offer, cx);
             track(cx, offer.transfer, format!("{}: {}", t!("Ferry ile alınıyor"), offer.from_name), Some(dest));
@@ -436,7 +441,8 @@ fn answer(q: &Question, yes: bool, cx: &mut App) {
     let Some(n) = cx.global::<Ferry>().nearby.clone() else { return };
     match q {
         Question::Offer(o) if yes => {
-            let dest = inbox_of(cx.global::<Settings>());
+            // (fork: the device's own folder in Commander mode)
+            let dest = crate::commander_ferry::inbox_or(&o.from_id, inbox_of(cx.global::<Settings>()));
             n.accept(o.id, dest.to_string_lossy().into_owned());
             cx.global_mut::<Ferry>().incoming.insert(o.transfer, o.from_name.clone());
             track(cx, o.transfer, format!("{}: {}", t!("Ferry ile alınıyor"), o.from_name), Some(dest));
