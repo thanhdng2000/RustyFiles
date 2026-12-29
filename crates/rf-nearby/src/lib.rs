@@ -180,6 +180,11 @@ pub trait NearbyListener: Send + Sync {
         let _ = peer;
         None
     }
+    /// What a received top-level name already taken in the folder gets before its extension, in place of " (2)"; `None`: the
+    /// number. Asked once per transfer. (Added by the rustyfiles Commander fork: the time the transfer came, "_yyyymmdd_hhmmss".)
+    fn taken_suffix(&self) -> Option<String> {
+        None
+    }
 }
 
 #[derive(Debug, thiserror::Error)]

@@ -393,7 +393,8 @@ async fn receive(
         return Err(Declined.into());
     };
     tokio::fs::create_dir_all(&dest).await.with_context(|| format!("cannot make {}", dest.display()))?;
-    let targets = targets(&dest, &items);
+    // (fork: the listener may name what a taken name gets, `NearbyListener::taken_suffix`)
+    let targets = targets_stamped(&dest, &items, inner.listener.taken_suffix().as_deref());
     // everything is written at its staging path and takes its real name only once the whole transfer checks out
     let stages: Vec<PathBuf> = targets.iter().map(|t| staging(&dest, t)).collect();
     // (what an earlier attempt left there is a file or a folder of ours; a link in its place would be written through)
@@ -568,7 +569,15 @@ async fn receive(
 /// Where each item goes under `dest`, each name as this platform can store it ([`proto::local_name`]). A top-level name that is
 /// already taken there (by a finished file or folder, not by an unfinished `.ferrying`) gets " (2)", " (3)"... before its extension, and
 /// so does an item whose path differs from an earlier one only in letter case (they would be one file on NTFS and APFS).
+// (fork: `receive` calls `targets_stamped`; the tests keep the upstream name)
+#[cfg(test)]
 pub fn targets(dest: &Path, items: &[Item]) -> Vec<PathBuf> {
+    targets_stamped(dest, items, None)
+}
+
+/// [`targets`], with `stamp` after a taken top-level name in place of the number (" (2)" still follows when that is taken too).
+/// (Added by the rustyfiles Commander fork.)
+pub fn targets_stamped(dest: &Path, items: &[Item], stamp: Option<&str>) -> Vec<PathBuf> {
     let mut renamed = std::collections::HashMap::new();
     let mut taken: std::collections::HashSet<String> = std::collections::HashSet::new();
     items
@@ -580,7 +589,7 @@ pub fn targets(dest: &Path, items: &[Item]) -> Vec<PathBuf> {
             // Reserve the folder as soon as its first child arrives, even if the offer lists only the children.
             let key = (top.to_lowercase(), i.dir || parts.len() > 1);
             let top_new = renamed.entry(key).or_insert_with(|| {
-                let name = free_name_if(dest, &proto::local_name(top), |p| !taken.contains(&p.to_string_lossy().to_lowercase()));
+                let name = free_name_if(dest, &proto::local_name(top), stamp, |p| !taken.contains(&p.to_string_lossy().to_lowercase()));
                 if parts.len() > 1 {
                     taken.insert(dest.join(&name).to_string_lossy().to_lowercase());
                 }
@@ -608,11 +617,16 @@ pub fn targets(dest: &Path, items: &[Item]) -> Vec<PathBuf> {
 }
 
 fn numbered(name: &str, n: u32) -> String {
+    with_end(name, &format!(" ({n})"))
+}
+
+/// `name` with `end` before its extension, the stem cut short when the whole would be too long.
+fn with_end(name: &str, end: &str) -> String {
     let (stem, ext) = match name.rfind('.') {
         Some(i) if i > 0 => (&name[..i], &name[i..]),
         _ => (name, ""),
     };
-    let end = format!(" ({n}){ext}");
+    let end = format!("{end}{ext}");
     format!("{}{end}", cut_name(stem, MAX_NAME.saturating_sub(end.len())))
 }
 
@@ -629,10 +643,10 @@ fn cut_name(name: &str, bytes: usize) -> &str {
 }
 
 fn free_name(dest: &Path, name: &str) -> String {
-    free_name_if(dest, name, |_| true)
+    free_name_if(dest, name, None, |_| true)
 }
 
-fn free_name_if(dest: &Path, name: &str, available: impl Fn(&Path) -> bool) -> String {
+fn free_name_if(dest: &Path, name: &str, stamp: Option<&str>, available: impl Fn(&Path) -> bool) -> String {
     // (a link that leads nowhere has its name all the same, and the file that arrives would take its place)
     let free = |name: &str| {
         let path = dest.join(name);
@@ -641,7 +655,12 @@ fn free_name_if(dest: &Path, name: &str, available: impl Fn(&Path) -> bool) -> S
     if free(name) {
         return name.to_string();
     }
-    (2..).map(|n| numbered(name, n)).find(|n| free(n)).unwrap_or_else(|| name.to_string())
+    // (fork: "IMG_0001_20261229_182045.JPG" in place of "IMG_0001 (2).JPG", numbered only if that is taken too)
+    let base = stamp.map(|s| with_end(name, s)).unwrap_or_else(|| name.to_string());
+    if stamp.is_some() && free(&base) {
+        return base;
+    }
+    (2..).map(|n| numbered(&base, n)).find(|n| free(n)).unwrap_or_else(|| name.to_string())
 }
 
 /// A received file keeps the sender's modification time and, on Unix, its permission bits. Failures are only logged.
@@ -1161,5 +1180,23 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         std::os::unix::fs::symlink("/nowhere/at/all", dir.path().join("a.txt")).unwrap();
         assert_eq!(free_name(dir.path(), "a.txt"), "a (2).txt");
+    }
+
+    /// Fork (Commander mode): the stamp the listener gives takes the number's place, for a file and a folder alike, and is
+    /// numbered when it is taken too; a free name stays as it is.
+    #[test]
+    fn a_taken_name_takes_the_listeners_stamp() {
+        let dir = tempfile::tempdir().unwrap();
+        let stamp = Some("_20261229_182045");
+        std::fs::write(dir.path().join("a.txt"), b"x").unwrap();
+        assert_eq!(free_name_if(dir.path(), "a.txt", stamp, |_| true), "a_20261229_182045.txt");
+        std::fs::write(dir.path().join("a_20261229_182045.txt"), b"x").unwrap();
+        assert_eq!(free_name_if(dir.path(), "a.txt", stamp, |_| true), "a_20261229_182045 (2).txt");
+        assert_eq!(free_name_if(dir.path(), "new.txt", stamp, |_| true), "new.txt");
+        assert_eq!(free_name(dir.path(), "a.txt"), "a (2).txt", "without a stamp, the number as before");
+        std::fs::create_dir(dir.path().join("Album")).unwrap();
+        let items = [Item { path: "Album/1.jpg".into(), ..Default::default() }];
+        let t = targets_stamped(dir.path(), &items, stamp);
+        assert_eq!(t[0], dir.path().join("Album_20261229_182045").join("1.jpg"));
     }
 }

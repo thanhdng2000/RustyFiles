@@ -2,6 +2,19 @@
 
 Quy tắc: sau mỗi thay đổi, tự cập nhật file này và CLAUDE.md. Mục mới nhất ở trên. Hành vi Commander mode và vị trí mã: `docs/custom-release.vi.md`.
 
+## Cập nhật ngày 2026-12-29 (Ferry: file nhận trùng tên thêm thời gian vào sau tên; Commander mode; chưa build bản phát hành)
+
+- Theo yêu cầu: file (hay thư mục) nhận qua Ferry mà tên đã có trong thư mục nhận thì thêm thời gian lúc nhận vào sau tên,
+  `IMG_0001_20261229_182045.JPG`, thay cho " (2)" của Ferry; tên có thời gian cũng trùng thì mới thêm " (2)". Chỉ khi bật
+  Commander mode; tắt thì như cũ. Định dạng `_yyyymmdd_hhmmss` là lựa chọn của mình (giống F7 nhưng có giây để ít trùng).
+- Mã: `rf-nearby` thêm phương thức mặc định của fork `NearbyListener::taken_suffix` (trả `None`: số như cũ), `transfer.rs`
+  `targets_stamped` / `free_name_if` / `with_end`; `rf-app` `ferry.rs` gọi `commander_ferry::taken_suffix`. Ứng dụng iPhone và Mac
+  giữ mặc định.
+- Kiểm tra: `rf-nearby` 16/16 (bài mới `a_taken_name_takes_the_listeners_stamp`: file, thư mục, tên có thời gian bị trùng, không
+  có thời gian), `commander_ferry` 7/7 (bài mới về định dạng), `cargo check -p rf-app`. Chưa thử gửi thật từ iPhone.
+- Chưa build bản phát hành và chưa cài: phiên bản workspace là `1.3.5`, bản cài tay sẽ chặn cập nhật `-commander`; cần phát hành
+  `v1.3.5-commander.4` để cài.
+
 ## Phát hành ngày 2026-12-29: `v1.3.5-commander.3`
 
 - Tag ở `3093e1ba` (bỏ chức năng đổi HEIC → JPG của Ferry). Pre-release, có x64 + ARM64, VirusTotal qua, ghi chú tiếng Việt đã gắn. Job Linux hỏng như mọi lần.

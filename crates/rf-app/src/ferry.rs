@@ -63,6 +63,10 @@ impl NearbyListener for Listener {
     fn inbox_for(&self, peer: &str) -> Option<String> {
         crate::commander_ferry::inbox_for(peer).map(|d| d.to_string_lossy().into_owned())
     }
+    // fork: Commander mode stamps a received name that is taken with the time (`commander_ferry::taken_suffix`)
+    fn taken_suffix(&self) -> Option<String> {
+        crate::commander_ferry::taken_suffix()
+    }
     fn progress(&self, transfer: u64, done: u64, total: u64) {
         let _ = self.0.unbounded_send(Ev::Progress(transfer, done, total));
     }

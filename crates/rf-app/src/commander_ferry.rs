@@ -40,6 +40,17 @@ pub(crate) fn inbox_for(id: &str) -> Option<PathBuf> {
     }
 }
 
+/// Commander mode: a received file or folder whose name is taken in the folder it comes into gets the time the transfer came after
+/// its name, "IMG_0001_20261229_182045.JPG", in place of Ferry's " (2)" (the owner's choice, 2026-12-29). Off, `None`: the number.
+pub(crate) fn taken_suffix() -> Option<String> {
+    crate::commander::enabled().then(|| stamp(chrono::Local::now().naive_local()))
+}
+
+/// "_yyyymmdd_hhmmss". Pure.
+fn stamp(t: chrono::NaiveDateTime) -> String {
+    t.format("_%Y%m%d_%H%M%S").to_string()
+}
+
 /// Where a transfer from device `id` goes: its own folder, else `shared` (the Received files folder).
 pub(crate) fn inbox_or(id: &str, shared: PathBuf) -> PathBuf {
     inbox_for(id).unwrap_or(shared)
@@ -126,6 +137,12 @@ mod tests {
 
     // (one test at a time touches the shared snapshot)
     static SERIAL: Mutex<()> = Mutex::new(());
+
+    #[test]
+    fn a_taken_name_gets_the_date_and_the_second() {
+        let t = chrono::NaiveDate::from_ymd_opt(2026, 12, 29).unwrap().and_hms_opt(18, 20, 5).unwrap();
+        assert_eq!(stamp(t), "_20261229_182005");
+    }
 
     fn settings(on: bool, id: &str, inbox: &str) -> Settings {
         let mut s = Settings::default();
