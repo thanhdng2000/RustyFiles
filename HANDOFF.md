@@ -2,6 +2,11 @@
 
 Quy tắc: sau mỗi thay đổi, tự cập nhật file này và CLAUDE.md. Mục mới nhất ở trên. Hành vi Commander mode và vị trí mã: `docs/custom-release.vi.md`.
 
+## Phát hành ngày 2026-12-29: `v1.3.5-commander.1` và `v1.3.5-commander.2`
+
+- `v1.3.5-commander.1` (tag ở `37457af4`, bản gộp upstream 1.3.5) và `v1.3.5-commander.2` (tag ở `c0e8115a`, thêm Ferry theo thiết bị). Cả hai là pre-release, có Setup.exe, Portable.zip, nupkg x64 + ARM64, VirusTotal qua, ghi chú tiếng Việt đã gắn. Job Linux hỏng như mọi lần.
+- Không cài đè bản build ở máy: bản build tại chỗ mang version `1.3.5`, cao hơn `1.3.5-commander.N` theo semver, nên nút Update sẽ không bao giờ thấy bản mới. Người dùng tự cập nhật qua Check for updates; lần đầu bấm báo "up to date" vì bản phát hành chưa đăng xong.
+
 ## Cập nhật ngày 2026-12-29 (Ferry: thư mục nhận theo thiết bị, HEIC → JPG; chưa build, chưa cài)
 
 - Theo yêu cầu: trong Commander mode, mỗi thiết bị tin cậy của Ferry (Settings → Add-ons → Ferry → Trusted devices) có thêm các dòng dưới thẻ của nó:
