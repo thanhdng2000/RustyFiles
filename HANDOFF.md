@@ -2,6 +2,22 @@
 
 Quy tắc: sau mỗi thay đổi, tự cập nhật file này và CLAUDE.md. Mục mới nhất ở trên. Hành vi Commander mode và vị trí mã: `docs/custom-release.vi.md`.
 
+## Cập nhật ngày 2026-12-29 (gộp upstream 1.3.5)
+
+- Gộp `upstream/main` (`7aabae94`, bản 1.3.5 chính thức, khoảng 20 bản vá bảo mật) vào `custom/commander-keyboard`: commit merge `9e3d2b17`, 3.611 commit mới (2.133 không phải merge). Chưa push, chưa phát hành.
+- Xung đột 15 tệp, giữ Commander trước:
+  - `app_icon.rs`: `on_window_opened` mới của upstream lấy icon qua `commander::app_icon` (Commander mặc định icon Explorer).
+  - `installer.rs`: `REPO` vẫn là fork; upstream giờ tự đọc danh sách release (`release_tags`), nên hook `commander::fork_release` chuyển vào đó (giữ bản `-commander` ở mọi kênh, kể cả Stable). Kênh Nightly của fork không đọc repo nightly của upstream.
+  - `folder_view.rs` (12 chỗ): con trỏ Commander, Space đánh dấu, Enter/F3 theo con trỏ, viền con trỏ đặt trước vòng focus mới của upstream; `toggle_cursor_selection` nay gọi `bump_selection` (số đếm của lựa chọn được cache).
+  - `workspace.rs` (8 chỗ): icon tab qua `tab_folder_icon` mới + `commander_place_icon`; `render_statusbar` vẫn nhận `&mut Window` (phím cho câu hỏi trùng tên); thanh F3–F8 giữ nguyên dưới danh sách; đường dẫn trên pane vẫn ẩn.
+  - `transfer_view.rs` + `commander_transfer.rs`: nút theo phím của fork nhận `conflict_primary` mới của upstream; không còn "Replace" cho thư mục, không có "tên khác" cho bản chép lên đám mây, như upstream.
+  - Các tệp còn lại: `settings.rs`, `sidebar_tree.rs`, `conflict_dialog.rs`, `command_palette.rs` (thêm Alt+F1/F2 chọn ổ), `bookmarks_bar.rs`, `icons.rs`, `lib.rs`, `look/app.rs`, `rf-win` `lib.rs` / `shell.rs`.
+- Upstream bỏ gpui-component, thay bằng thư viện riêng `rf-ui`: các tệp fork (`commander.rs`, `commander_icons.rs`, `commander_workspace.rs`, `rf-settings/commander_hooks.rs`) chuyển sang `gpui` / `rf_ui`. Ba glyph (`ban`, `close`, `ellipsis-vertical`) bị bỏ vì upstream không còn các icon đó.
+- `commander_mode` được đặt vào `settings_spec.rs` (trang Files, mục Ayrıntılar görünümü), nên test settings không còn lỗi vì nó.
+- Theme mới của upstream (`themes/zed/argus-mono`) không lấy, theo quy tắc 17 theme.
+- Kiểm tra: `cargo check` qua; số tham chiếu `commander` trong từng tệp không giảm. Test rf-app 3.096 qua / 8 lỗi, rồi 6 sau khi sửa. Các lỗi còn lại không phải của fork: 2 `themes_market`, `preview` (thumbnail .txt), 2 `archive_view` (máy dùng bảng mã Hàn 949). rf-win: `datefmt` (cũ) và 2 test đo thời gian, chạy riêng thì qua. rf-core và rf-settings đều qua.
+- Chưa thử: phím trên cửa sổ thật.
+
 ## Phát hành ngày 2026-12-23: `v1.3.4-commander.1`
 
 - Tag ở `97c9206b` (bản gộp 1.3.4-beta.1 + themes 17). Release (pre-release) https://github.com/thanhdng2000/RustyFiles/releases/tag/v1.3.4-commander.1: Setup.exe, Portable.zip, nupkg x64 + ARM64, VirusTotal qua, ghi chú tiếng Việt đã gắn. Job Linux hỏng như mọi lần.
