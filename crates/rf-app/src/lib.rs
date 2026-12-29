@@ -71,6 +71,8 @@ mod calc;
 mod command_palette;
 mod commander;
 mod commander_icons;
+// fork: Commander mode's per-device Ferry folders and HEIC to JPG
+mod commander_ferry;
 mod conflict_dialog;
 mod ctx_menu;
 mod nav_anim;

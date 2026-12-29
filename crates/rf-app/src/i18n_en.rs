@@ -1583,6 +1583,7 @@ pub const EN: &[(&str, &str)] = &[
     ("Ayrıntılar görünümü", "Details view"),
     // fork: Commander mode (commander.rs)
     ("Commander modu", "Commander mode"),
+    ("Bu cihazdan gelen dosyalar", "Files from this device"),
     ("İki panelli klavye düzeni: [..] satırı, işaretlerden ayrı imleç, F3–F8 çubuğu ve Tab ile odak gezintisi. Kapalıyken her şey özgün sürümdeki gibidir.", "Two-pane keyboard workflow: [..] row, cursor separate from marks, F3–F8 bar and Tab focus cycling. Off: everything works as in the original version."),
     ("Yenile  (Ctrl+R)", "Refresh  (Ctrl+R)"),
     ("İmleci taşı (işaretler kalır)", "Move the cursor (marks stay)"),

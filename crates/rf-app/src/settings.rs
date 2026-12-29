@@ -34,6 +34,7 @@ impl SettingsExt for Settings {
         crate::folder_history::set_excluded(&self.history_excluded);
         crate::i18n::set(self.language);
         crate::commander::sync(self.commander_mode);
+        crate::commander_ferry::sync(self);
         crate::i18n::set_layout(self.layout_direction, self.language);
         crate::aliases::set(self.folder_aliases.clone());
         crate::quick_search::set_file_search_options(self.show_hidden, self.quick_search_file_limit());

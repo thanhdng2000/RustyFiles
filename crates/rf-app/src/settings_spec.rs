@@ -833,6 +833,8 @@ pub(crate) const PLACEMENT: &[Place] = {
     p("ferry_visibility", Some(Ferry), Child),
     p("ferry_name", Some(Ferry), Child),
     p("ferry_inbox", Some(Ferry), Child),
+    // fork: Commander mode, on the trusted devices' cards (commander_ferry.rs)
+    p("commander_ferry_devices", Some(Ferry), Child),
     p("ferry_auto_accept_trusted", Some(Ferry), Child),
     // 1.11 Language and region
     p("language", Some(Language), Top),
