@@ -2,6 +2,16 @@
 
 Quy tắc: sau mỗi thay đổi, tự cập nhật file này và CLAUDE.md. Mục mới nhất ở trên. Hành vi Commander mode và vị trí mã: `docs/custom-release.vi.md`.
 
+## 2026-12-30: hộp "tên đã có" luôn sáng sẵn Replace (Commander mode)
+
+- Chủ repo (ảnh chụp khi move bằng F6): hộp "This name already exists here" lại sáng sẵn Keep both; muốn như trước, luôn ở Replace.
+- Nguyên nhân: upstream (1.3.5) thêm `conflict_in_dialog` + câu trả lời chính trong Cài đặt; `first_highlight` sáng câu đó (ở máy
+  chủ repo là Keep both). Thêm `commander::conflict_first`: Commander mode luôn sáng Replace (chỉ số 0 của `BIG`), trừ khi có thư
+  mục cloud (không có Replace), khi đó và khi tắt mode thì theo upstream. Hook 2 dòng trong `conflict_dialog.rs`.
+- Đã kiểm: `cargo test -p rf-app --lib conflict` 2/2 qua (test mới `the_conflict_dialog_lights_replace_in_the_mode`). Chưa chạy
+  trên cửa sổ thật. **Không cài** bản build ở máy (bản workspace là 1.3.5, quy tắc semver); cần phát hành `v1.3.5-commander.5` để
+  chủ repo nhận qua Check for updates.
+
 ## 2026-12-30: app iPhone tách ra repo riêng DFiles
 
 - Theo yêu cầu của chủ repo: app iPhone (trước ở `ios/`, `crates/rf-ios` trên nhánh `feature/ios-receive`, build 31) giờ là repo

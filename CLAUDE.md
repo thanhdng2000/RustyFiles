@@ -14,7 +14,7 @@ The iPhone app (once `ios/` and `crates/rf-ios` on the branches `feature/ios-fer
 
 Commander mode decisions of the owner, not to be undone in a merge:
 - Keep the owner's Commander changes as the priority whenever merging upstream.
-- F5 / F6 to the other pane start at once, with no Yes / No box; a held key counts as one copy. The question for a name that is already there (Replace / Skip / Keep both / Choose) **stays**.
+- F5 / F6 to the other pane start at once, with no Yes / No box; a held key counts as one copy. The question for a name that is already there (Replace / Skip / Keep both / Choose) **stays**, and opens with **Replace** highlighted (Enter = Replace), whatever upstream's `conflict_in_dialog` answer in Settings says (2026-12-30; `commander::conflict_first`; cloud folders, which offer no Replace, keep upstream's).
 - Ctrl+N opens a new tab, as Ctrl+T does, and never a window ("New window" stays in the menus).
 - The small path bar above each pane is hidden.
 - Icons, font and text size are Windows Explorer's.

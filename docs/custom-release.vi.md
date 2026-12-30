@@ -62,7 +62,7 @@ Logic Commander nằm trong các tệp riêng. Tệp upstream chỉ giữ các l
 | `folder_view.rs` | Trường `commander_parent_focus`, các lời gọi `point_at`/`move_vertical`/`render_commander_parent_row`/`commander_parent_row`/Space, context phím `commander::folder_context()`. Upstream có hàng ".." riêng (setting `parent_row`) và phím Total Commander (`tc_keys`): khi Commander bật, `has_parent_row` của upstream trả false và ↑/↓, Space của Commander chạy trước. |
 | `sidebar_tree.rs` | Space mở/thu nhánh, Tab rời cây khi có hai khung, `focus_tree_for_active_folder`. |
 | `transfer_view.rs` | Khai báo module, tham số `keyboard` cho `strip`/`cards`/`card`. |
-| `conflict_dialog.rs` | `commander::dialog_key`. |
+| `conflict_dialog.rs` | `commander::dialog_key`; `commander::conflict_first` (luôn sáng sẵn Replace khi hộp mở, trừ thư mục cloud). |
 | `command_palette.rs` | `commander::key_label` cho Yenile/F5, Panel değiştir/F6, Diğer panele kopyala/F5. |
 | `lib.rs`, `look/app.rs` | `with_assets(commander_icons::Assets)`. |
 | `settings.rs` (icon/font) | `apply_component_theme`, xóa cache icon khi đổi chế độ (các hàm icon/cỡ chữ nay ở `rf-settings`, xem trên). |

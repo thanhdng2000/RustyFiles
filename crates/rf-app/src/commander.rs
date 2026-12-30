@@ -113,6 +113,17 @@ pub fn key_label(upstream: &'static str, commander: &'static str) -> &'static st
     if enabled() { commander } else { upstream }
 }
 
+/// The big answer the copy conflict dialog lights when it opens, the one Enter gives: in the mode always Replace (index 0 of
+/// `conflict_dialog::BIG`), whatever Settings' "ask in the dialog" answer says, as it was before upstream added that setting (the
+/// owner's wish, 2026-12-30). Cloud folders offer no Replace: there, and with the mode off, `None` leaves upstream's choice.
+pub(crate) fn conflict_first(folder_conflict: bool) -> Option<usize> {
+    conflict_first_when(enabled(), folder_conflict)
+}
+
+fn conflict_first_when(on: bool, folder_conflict: bool) -> Option<usize> {
+    (on && !folder_conflict).then_some(0)
+}
+
 /// A key of the copy conflict dialog (`conflict_dialog.rs`) as its handler should read it. In the mode the answers sit in a row, so
 /// ← / → move like ↑ / ↓, and a held Enter (the Enter that started the copy, still down) answers nothing: "" is a key that does nothing.
 pub fn dialog_key(key: &str, held: bool) -> &str {
@@ -224,6 +235,14 @@ pub(crate) fn fork_release(version: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_conflict_dialog_lights_replace_in_the_mode() {
+        assert_eq!(conflict_first_when(true, false), Some(0));
+        // (cloud folders have no Replace, and with the mode off upstream chooses)
+        assert_eq!(conflict_first_when(true, true), None);
+        assert_eq!(conflict_first_when(false, false), None);
+    }
 
     #[test]
     fn the_forks_releases_are_updates_on_every_channel() {

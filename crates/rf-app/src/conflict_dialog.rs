@@ -89,7 +89,9 @@ pub fn show_shared(list: Vec<Conflict>, reply: Rc<RefCell<Option<Reply>>>, windo
         let restore = window.focused(cx);
         let n = list.len();
         let chosen = cx.global::<crate::settings::Settings>().conflict_in_dialog.then(|| crate::transfer_view::primary_answer(cx));
-        let hl = first_highlight(chosen, list.iter().any(cloud_folder));
+        let folders = list.iter().any(cloud_folder);
+        // (fork: Commander mode lights Replace first, whatever Settings chose, see `commander::conflict_first`)
+        let hl = crate::commander::conflict_first(folders).unwrap_or_else(|| first_highlight(chosen, folders));
         let view = cx.new(|cx| ConflictView { list, choice: vec![Resolve::KeepBoth; n], each: false, hl, reply: r2, focus: cx.focus_handle(), windowed: false });
         window.focus(&view.read(cx).focus.clone(), cx);
         let hwnd = crate::look::window::hwnd_of(window);
