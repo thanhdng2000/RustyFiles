@@ -20,6 +20,7 @@ Quy tắc: sau mỗi thay đổi, tự cập nhật file này và CLAUDE.md. M�
   còn các bài hỏng đã biết (xem CLAUDE.md). Chưa chạy trên cửa sổ thật.
 - Tag là `v1.3.6-commander.1`, không phải `v1.3.6-beta.1-commander.1`: bản đã cài (1.3.5-commander.5) chỉ nhận bản fork khi
   phần sau dấu `-` bắt đầu bằng `commander` (`commander::fork_release`). Không cài bản build ở máy (quy tắc semver).
+- Đã phát hành ở `66373e882`: pre-release, x64 + ARM64, VirusTotal qua, ghi chú tiếng Việt đã gắn. Job Linux hỏng như mọi lần.
 
 ## 2026-12-30: phát hành `v1.3.5-commander.5`
 
