@@ -2,6 +2,30 @@
 
 Quy tắc: sau mỗi thay đổi, tự cập nhật file này và CLAUDE.md. Mục mới nhất ở trên. Hành vi Commander mode và vị trí mã: `docs/custom-release.vi.md`.
 
+## 2026-12-30: merge upstream 1.3.6-beta.1 và phát hành `v1.3.6-commander.1`
+
+- Merge `upstream/main` (`975608b83`, 698 commit, bản 1.3.6-beta.1) vào `custom/commander-keyboard`, giữ Commander trước.
+  Không có thay đổi theme nào từ upstream.
+- Xung đột đã gỡ (11 chỗ):
+  - `settings.rs`: `directlook_reload` giữ `preview_html_page` + `commander_mode`; giữ khối rebind/app_icon của fork, thêm
+    `animations` → `cx.set_reduce_motion` của upstream; giữ `window_changed || s.commander_mode != old.commander_mode`.
+  - `workspace.rs`: giữ `win_e_tab` (`own_window = launch_in_new_window && !ours && !win_e_tab`); hàng địa chỉ giữ
+    `commander_address_buttons` và thêm nút Status Center mới của upstream (`window_buttons`).
+  - `folder_view.rs`: `heat_now` dùng `tints_by_age` của upstream, giữ trường `focused` của fork; `preview_target` /
+    `cursor_entry` trả None khi đang đứng ở hàng `[..]`; mở file theo dấu bàn phím của Commander, còn lại `open_entries_in`
+    của upstream; `on_key_down` có khối Ctrl+lên/xuống khi đổi tên của upstream rồi mới tới `on_typeahead`.
+- Test mới của upstream `every_setting_with_a_row_has_a_title` đòi tên cho `commander_ferry_devices`: thêm vào `LABELS`
+  ("Bu cihazdan gelen dosyalar") và thêm `commander_ferry.rs` vào `page_sources` của test.
+- Đã kiểm: `cargo check --locked -p rf-app --bin rustyfiles` qua; `cargo test -p rf-app -p rf-settings -p rf-core --lib`: chỉ
+  còn các bài hỏng đã biết (xem CLAUDE.md). Chưa chạy trên cửa sổ thật.
+- Tag là `v1.3.6-commander.1`, không phải `v1.3.6-beta.1-commander.1`: bản đã cài (1.3.5-commander.5) chỉ nhận bản fork khi
+  phần sau dấu `-` bắt đầu bằng `commander` (`commander::fork_release`). Không cài bản build ở máy (quy tắc semver).
+
+## 2026-12-30: phát hành `v1.3.5-commander.5`
+
+- Tag ở `43569ebf0` (hộp "tên đã có" sáng sẵn Replace). Pre-release, x64 + ARM64, VirusTotal qua, ghi chú tiếng Việt đã gắn. Job
+  Linux hỏng như mọi lần.
+
 ## 2026-12-30: hộp "tên đã có" luôn sáng sẵn Replace (Commander mode)
 
 - Chủ repo (ảnh chụp khi move bằng F6): hộp "This name already exists here" lại sáng sẵn Keep both; muốn như trước, luôn ở Replace.
