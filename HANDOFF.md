@@ -2,6 +2,17 @@
 
 Quy tắc: sau mỗi thay đổi, tự cập nhật file này và CLAUDE.md. Mục mới nhất ở trên. Hành vi Commander mode và vị trí mã: `docs/custom-release.vi.md`.
 
+## 2026-12-30: app iPhone tách ra repo riêng DFiles
+
+- Theo yêu cầu của chủ repo: app iPhone (trước ở `ios/`, `crates/rf-ios` trên nhánh `feature/ios-receive`, build 31) giờ là repo
+  **DFiles** ở `F:\GMPIT INS\Tools\DFiles` (GitHub private `thanhdng2000/DFiles`), đổi tên app thành DFiles, có thêm bản Android.
+- Đã xóa khỏi RustyFiles: worktree `.claude/worktrees/ios-receive` và `ios-ferry`, nhánh local `feature/ios-receive` /
+  `feature/ios-ferry`, nhánh trên GitHub `origin/feature/ios-ferry`, thư mục ảnh góp ý `photo_fb/` (chuyển sang DFiles). Lịch sử
+  96 commit của hai nhánh đó lưu ở `F:\GMPIT INS\Tools\DFiles-history-from-RustyFiles.bundle`
+  (`git fetch <bundle> feature/ios-receive` trong repo này để lấy lại).
+- Nhánh `custom/commander-keyboard` không có code app iPhone nên không đổi gì ngoài CLAUDE.md và file này. `crates/rf-nearby`
+  (phía máy tính của Ferry) giữ nguyên.
+- Không build, không cài bản desktop nào.
 ## Phát hành ngày 2026-12-29: `v1.3.5-commander.4`
 
 - Tag ở `480e2f5d` (Ferry: file nhận trùng tên thêm thời gian vào sau tên). Pre-release, có x64 + ARM64, VirusTotal qua, ghi chú tiếng Việt đã gắn. Job Linux hỏng như mọi lần.
