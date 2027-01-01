@@ -1211,6 +1211,12 @@ fn read_language() -> rf_win::inputlang::Current {
     }
 }
 
+/// The text size and line height of a language button, dock units. One letter (the IME's mode) is larger: a capital is only about 0.7 of its
+/// text size high, so at 14 the "A" was half as tall as the symbols beside it ([`STATUS_GLYPH`]) and hard to read on a small Dock.
+fn lang_text(code: &str) -> (f32, f32) {
+    if code.chars().count() == 1 { (19.0, 24.0) } else { (11.0, 14.0) }
+}
+
 /// The input-language button: the language's short name ("TUR", "ENG") in a button of the others' size, as Windows' taskbar writes it.
 /// The IME's mode button is the same with the IME's symbol ("あ", "A", "中"), larger, as Windows' does (`id` tells them apart).
 /// Before the first reading with a window in front there is no name yet: the symbol stands in.
@@ -1219,7 +1225,7 @@ fn lang_button(id: &'static str, code: &str, pal: Palette, k: f32) -> gpui::AnyE
         return icon_button(id, L::Languages, pal, k).into_any_element();
     }
     let (hover, pressed) = (pal.hover_fill().hsla(), pal.press_plate().hsla());
-    let (size, line) = if code.chars().count() == 1 { (14., 18.) } else { (11., 14.) };
+    let (size, line) = lang_text(code);
     div()
         .id(id)
         .size(px(plan::BUTTON * k))
@@ -2472,6 +2478,18 @@ mod tests {
         assert!(badge_right > glyph_left + STATUS_GLYPH / 2.0, "the badge sits over the glyph's right half, not beside it");
         assert!(BELL_BADGE_H > 8.0, "taller than the dot it replaces");
         assert!(BELL_BADGE_TEXT + 2.0 <= BELL_BADGE_H, "the digits have room inside the pill");
+    }
+
+    /// The IME's one letter is about as tall as the symbols beside it (a capital is some 0.7 of its text size) and stays in its button.
+    #[test]
+    fn the_ime_letter_is_as_tall_as_the_symbols_beside_it() {
+        use super::{STATUS_GLYPH, lang_text, plan};
+        for code in ["A", "\u{ac00}", "\u{3042}", "\u{4e2d}"] {
+            let (size, line) = lang_text(code);
+            assert!(size * 0.7 >= STATUS_GLYPH * 0.7, "{code} is not smaller than the symbols");
+            assert!(size <= line && line <= plan::BUTTON - 8.0, "{code} keeps breathing room inside the button");
+        }
+        assert_eq!(lang_text("ENG"), (11.0, 14.0), "a language's short name stays as it was");
     }
 
     #[test]
