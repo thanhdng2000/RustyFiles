@@ -10,6 +10,7 @@ Quy tắc: sau mỗi thay đổi, tự cập nhật file này và CLAUDE.md. M�
   Đã thêm ngoại lệ và test `a_downloaded_release_of_the_fork_is_installed_on_every_channel`.
 - `commander.1` và `commander.2` còn lỗi này: lên `commander.3` phải chạy Setup.exe, hoặc đóng app rồi
   `Update.exe apply -p <gói full.nupkg>`. Máy chủ repo đã lên `commander.2` theo cách sau.
+- Đã phát hành `v1.3.6-commander.3` và cài lên máy chủ repo cùng ngày, cũng bằng `Update.exe apply`; app chạy lại bình thường.
 - Đã kiểm: test rf-app (chỉ hỏng hai bài `themes_market` đã biết). Chưa thử: nút Restart thật, chỉ thử được ở lần cập nhật sau `commander.3`.
 
 ## 2027-01-01: Ferry ghi đè file giống hệt, file khác thì thêm timestamp; chữ A / 가 trên dock to hơn
