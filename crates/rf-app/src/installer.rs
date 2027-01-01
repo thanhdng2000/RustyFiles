@@ -367,8 +367,10 @@ fn older_than_this(offered: &str) -> bool {
 }
 
 /// Whether the channel of the settings takes `version` in a copy of version `own` built at `built`. Pure.
-fn channel_takes(channel: crate::settings::UpdateChannel, version: &str, own: &str, built: i64) -> bool {
-    channel.effective(own).accepts(version) && !older_nightly(version, own, built)
+pub(crate) fn channel_takes(channel: crate::settings::UpdateChannel, version: &str, own: &str, built: i64) -> bool {
+    // (fork: its own releases are taken on every channel, `commander::fork_release`; without it here one was downloaded and then
+    // refused at the restart)
+    (channel.effective(own).accepts(version) || crate::commander::fork_release(version)) && !older_nightly(version, own, built)
 }
 
 /// [`channel_takes`] for this copy and the channel as it is now. Asked for a downloaded update too, not only for what the feed offers:

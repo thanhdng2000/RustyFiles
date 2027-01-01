@@ -2,6 +2,16 @@
 
 Quy tắc: sau mỗi thay đổi, tự cập nhật file này và CLAUDE.md. Mục mới nhất ở trên. Hành vi Commander mode và vị trí mã: `docs/custom-release.vi.md`.
 
+## 2027-01-01: nút Restart không cài bản cập nhật `-commander` (`v1.3.6-commander.3`)
+
+- Chủ repo tải xong `v1.3.6-commander.2`, bấm Restart nhiều lần mà vẫn ở `commander.1`, không có thông báo nào.
+- Nguyên nhân: upstream 1.3.6-beta.1 hỏi lại kênh cập nhật cho bản đã tải (`installer.rs` `channel_takes`, dùng trong `takes`), chỗ này
+  chưa có ngoại lệ `commander::fork_release` như lúc đọc danh sách bản phát hành, nên kênh Stable từ chối bản của chính fork.
+  Đã thêm ngoại lệ và test `a_downloaded_release_of_the_fork_is_installed_on_every_channel`.
+- `commander.1` và `commander.2` còn lỗi này: lên `commander.3` phải chạy Setup.exe, hoặc đóng app rồi
+  `Update.exe apply -p <gói full.nupkg>`. Máy chủ repo đã lên `commander.2` theo cách sau.
+- Đã kiểm: test rf-app (chỉ hỏng hai bài `themes_market` đã biết). Chưa thử: nút Restart thật, chỉ thử được ở lần cập nhật sau `commander.3`.
+
 ## 2027-01-01: Ferry ghi đè file giống hệt, file khác thì thêm timestamp; chữ A / 가 trên dock to hơn
 
 - Yêu cầu của chủ repo: file nhận về trùng tên, loại và kích thước thì tự ghi đè; khác thì thêm thời điểm hiện tại trước phần mở

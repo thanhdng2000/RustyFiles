@@ -250,6 +250,16 @@ mod tests {
         assert!(!fork_release("1.3.3") && !fork_release("1.3.3-beta.1") && !fork_release("1.4.0-nightly.20261218.abc1234"));
     }
 
+    /// The 1.3.6-commander.2 release was downloaded and never installed: the look at a waiting update refused it (2027-01-01).
+    #[test]
+    fn a_downloaded_release_of_the_fork_is_installed_on_every_channel() {
+        use crate::settings::UpdateChannel as C;
+        for channel in [C::Stable, C::Canary, C::Nightly] {
+            assert!(crate::installer::channel_takes(channel, "1.3.6-commander.2", "1.3.6-beta.1", 0), "{channel:?}");
+        }
+        assert!(!crate::installer::channel_takes(C::Stable, "1.3.7-beta.1", "1.3.6", 0), "upstream's betas stay out of Stable");
+    }
+
     #[test]
     fn win_e_opens_home_in_the_mode() {
         assert_eq!(win_e_home(true), Some(rf_core::history::HOME_SHELL_PARSING));
