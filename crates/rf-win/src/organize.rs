@@ -3,7 +3,8 @@
 //! Safety, in one place (the plan itself is made by `rf_core::organize`):
 //! * nothing is ever deleted for good: the only way a file leaves is the Recycle Bin (through
 //!   the shell, [`Recycler`]); there is no delete call in this file;
-//! * nothing is ever overwritten: a move that meets an existing name is numbered;
+//! * nothing is ever overwritten: a move that meets an existing name is numbered (fork: but for a file received from a Ferry
+//!   device whose "Replace a file that is the same" switch is on, see `commander_received`);
 //! * a file that is still being written is left alone: partial-download names, a file another
 //!   program holds open for writing, and (in automatic runs) one that changed in the last 10 s;
 //! * hidden and system files, links, folders and anything outside the watched folder are
@@ -139,14 +140,16 @@ pub struct RunOptions {
     pub cap: usize,
     /// Now, Unix milliseconds (passed in so tests can say).
     pub now_ms: i64,
+    /// Fork: the files came from a Ferry device whose clashes go by `commander_received`, not by a number.
+    pub received: bool,
 }
 
 impl RunOptions {
     pub fn manual(now_ms: i64) -> Self {
-        Self { automatic: false, cap: usize::MAX, now_ms }
+        Self { automatic: false, cap: usize::MAX, now_ms, received: false }
     }
     pub fn automatic(now_ms: i64) -> Self {
-        Self { automatic: true, cap: AUTO_CAP, now_ms }
+        Self { automatic: true, cap: AUTO_CAP, now_ms, received: false }
     }
 }
 
@@ -316,6 +319,11 @@ fn copy_to_part(from: &Path, dir: &Path, tokens: &AtomicU64) -> std::io::Result<
         }
     }
     Err(std::io::Error::other(tx("Hedefte aynı ad bulundu")))
+}
+
+/// Fork: [`copy_to_part`] for `commander_received`.
+pub(crate) fn copy_to_folder(from: &Path, dir: &Path) -> std::io::Result<PathBuf> {
+    copy_to_part(from, dir, &COPY_TOKENS)
 }
 
 /// A move to another drive. The shell's own copy-and-delete writes straight to the final name, so
@@ -522,7 +530,7 @@ pub fn run(steps: &[Step], opts: &RunOptions, recycler: &dyn Recycler, progress:
                     bin.push(st);
                 }
             }
-            Dest::Move(dest) => match do_move(&st.source, dest, &mut rep.record.created_dirs) {
+            Dest::Move(dest) => match do_move(&st.source, dest, opts.received, &mut rep.record.created_dirs) {
                 Ok(done) => rep.record.moves.push((st.source.clone(), done)),
                 Err(e) => rep.failed.push(Failure { path: st.source.clone(), message: e }),
             },
@@ -565,9 +573,9 @@ pub fn run(steps: &[Step], opts: &RunOptions, recycler: &dyn Recycler, progress:
 
 /// Moves one file; a name that turns out to be taken (someone else was faster than the plan)
 /// gets a number. Returns the path it ended up at.
-fn do_move(src: &Path, dest: &Path, created: &mut Vec<PathBuf>) -> Result<PathBuf, String> {
+fn do_move(src: &Path, dest: &Path, received: bool, created: &mut Vec<PathBuf>) -> Result<PathBuf, String> {
     let made_before = created.len();
-    let r = move_into(src, dest, created);
+    let r = move_into(src, dest, received, created);
     if r.is_err() {
         // folders made for a move that did not happen would only be left behind (and no undo entry
         // exists for a run that moved nothing): take them away again, innermost first
@@ -578,9 +586,12 @@ fn do_move(src: &Path, dest: &Path, created: &mut Vec<PathBuf>) -> Result<PathBu
     r
 }
 
-fn move_into(src: &Path, dest: &Path, created: &mut Vec<PathBuf>) -> Result<PathBuf, String> {
+fn move_into(src: &Path, dest: &Path, received: bool, created: &mut Vec<PathBuf>) -> Result<PathBuf, String> {
     if let Some(dir) = dest.parent() {
         ensure_dir(dir, created).map_err(|e| format!("{}: {e}", tx("Hedef klasör oluşturulamadı")))?;
+    }
+    if received {
+        return crate::commander_received::move_received(src, dest, &crate::commander_received::stamp_now()).map_err(|e| e.to_string());
     }
     let dir = dest.parent().map(Path::to_path_buf).unwrap_or_default();
     let name = dest.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
@@ -888,6 +899,27 @@ mod tests {
         assert_eq!(std::fs::read_to_string(d.p(r"hedef\a.txt")).unwrap(), "baska");
         assert_eq!(std::fs::read_to_string(d.p(r"hedef\a (2).txt")).unwrap(), "yeni");
         assert_eq!(rep.record.moves[0].1, d.p(r"hedef\a (2).txt"));
+    }
+
+    /// Fork: a run over a Ferry device's folder replaces the same file and stamps another one of its name.
+    #[test]
+    fn a_received_file_replaces_the_same_one_and_is_stamped_beside_another() {
+        let d = Dir::new("received");
+        d.write("same.jpg", "new!");
+        d.write("other.jpg", "longer");
+        d.write(r"hedef\same.jpg", "old!");
+        d.write(r"hedef\other.jpg", "old");
+        let r = rule(&d.p(""), "r", vec![ext(&["jpg"])], Action::MoveTo { folder: d.p("hedef") });
+        let protected = ProtectedPaths::default();
+        let facts = scan(&d.0, false, classify, &protected, &|| false);
+        let p = plan(&[r], &facts, &PlanContext::new(now(), classify, &|_| false, &protected));
+        let rep = go(&p.steps, &RunOptions { received: true, ..RunOptions::manual(now()) }, &FakeBin::new(&d));
+        assert!(rep.failed.is_empty() && rep.skipped.is_empty(), "{rep:?}");
+        let have = names(&d.p("hedef"));
+        assert_eq!(have.len(), 3, "{have:?}");
+        assert!(have.iter().any(|n| n.starts_with("other_2") && n.ends_with(".jpg")), "{have:?}");
+        assert_eq!(std::fs::read_to_string(d.p(r"hedef\same.jpg")).unwrap(), "new!");
+        assert_eq!(std::fs::read_to_string(d.p(r"hedef\other.jpg")).unwrap(), "old");
     }
 
     #[test]

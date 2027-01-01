@@ -9,7 +9,7 @@ use std::time::Duration;
 use anyhow::{Context as _, anyhow, bail};
 
 use crate::proto::{self, Answer, Done, FileHeader, Hello, Item, Outcome, PairConfirm, Purpose, SpeedReport};
-use crate::{EstimateSource, Inner, Offer, SpeedResult, TransferResult, Visibility};
+use crate::{EstimateSource, Inner, Offer, ReceivedName, SpeedResult, TransferResult, Visibility};
 
 /// Files sent at once, each on its own stream.
 const PARALLEL: usize = 4;
@@ -394,7 +394,7 @@ async fn receive(
     };
     tokio::fs::create_dir_all(&dest).await.with_context(|| format!("cannot make {}", dest.display()))?;
     // (fork: the listener may name what a taken name gets, `NearbyListener::taken_suffix`)
-    let targets = targets_stamped(&dest, &items, inner.listener.taken_suffix().as_deref());
+    let targets = targets_named(&dest, &items, inner.listener.taken_suffix().as_deref(), &|name, size| inner.listener.received_name(&hello.id, &dest, name, size));
     // everything is written at its staging path and takes its real name only once the whole transfer checks out
     let stages: Vec<PathBuf> = targets.iter().map(|t| staging(&dest, t)).collect();
     // (what an earlier attempt left there is a file or a folder of ours; a link in its place would be written through)
@@ -533,7 +533,7 @@ async fn receive(
         }
         // then each top-level item takes its real name (a fresh one, if something took it meanwhile)
         let mut seen = std::collections::HashSet::new();
-        for target in targets.iter() {
+        for (target, item) in targets.iter().zip(&items) {
             let top = top_of(&dest, target);
             if !seen.insert(top.clone()) {
                 continue;
@@ -543,7 +543,25 @@ async fn receive(
                 continue;
             }
             let name = top.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-            let to = dest.join(free_name(&dest, &name));
+            let mut stamp = None;
+            // (fork: the same file is replaced, in one step; one that is held open stays, and the new file takes a free name)
+            if item.is_file()
+                && *target == top
+                && std::fs::symlink_metadata(&top).is_ok_and(|m| m.is_file())
+                && inner.listener.received_name(&hello.id, &dest, &name, item.size) == Some(ReceivedName::Replace)
+            {
+                match rename_retrying(&stage, &top).await {
+                    Ok(()) => {
+                        tops.push(top.to_string_lossy().to_string());
+                        continue;
+                    }
+                    Err(e) => {
+                        log::info!("nearby: {} could not be replaced: {e}", top.display());
+                        stamp = inner.listener.taken_suffix();
+                    }
+                }
+            }
+            let to = dest.join(free_name_if(&dest, &name, stamp.as_deref(), |_| true));
             if let Err(e) = rename_retrying(&stage, &to).await {
                 failure = Some(format!("cannot name {}: {e}", to.display()));
                 break;
@@ -577,7 +595,14 @@ pub fn targets(dest: &Path, items: &[Item]) -> Vec<PathBuf> {
 
 /// [`targets`], with `stamp` after a taken top-level name in place of the number (" (2)" still follows when that is taken too).
 /// (Added by the rustyfiles Commander fork.)
+#[cfg(test)]
 pub fn targets_stamped(dest: &Path, items: &[Item], stamp: Option<&str>) -> Vec<PathBuf> {
+    targets_named(dest, items, stamp, &|_, _| None)
+}
+
+/// [`targets_stamped`], with `choose` naming a top-level file first (`NearbyListener::received_name`). (Added by the rustyfiles
+/// Commander fork.)
+pub fn targets_named(dest: &Path, items: &[Item], stamp: Option<&str>, choose: &dyn Fn(&str, u64) -> Option<ReceivedName>) -> Vec<PathBuf> {
     let mut renamed = std::collections::HashMap::new();
     let mut taken: std::collections::HashSet<String> = std::collections::HashSet::new();
     items
@@ -589,7 +614,15 @@ pub fn targets_stamped(dest: &Path, items: &[Item], stamp: Option<&str>) -> Vec<
             // Reserve the folder as soon as its first child arrives, even if the offer lists only the children.
             let key = (top.to_lowercase(), i.dir || parts.len() > 1);
             let top_new = renamed.entry(key).or_insert_with(|| {
-                let name = free_name_if(dest, &proto::local_name(top), stamp, |p| !taken.contains(&p.to_string_lossy().to_lowercase()));
+                let own = proto::local_name(top).to_string();
+                let free = |p: &Path| !taken.contains(&p.to_string_lossy().to_lowercase());
+                let chosen = if parts.len() == 1 && i.is_file() { choose(&own, i.size) } else { None };
+                let name = match chosen {
+                    // (only over a file that was there before: never over one of this same transfer)
+                    Some(ReceivedName::Replace) if free(&dest.join(&own)) => own,
+                    Some(ReceivedName::Other(name)) => free_name_if(dest, &name, None, free),
+                    _ => free_name_if(dest, &own, stamp, free),
+                };
                 if parts.len() > 1 {
                     taken.insert(dest.join(&name).to_string_lossy().to_lowercase());
                 }
@@ -642,6 +675,7 @@ fn cut_name(name: &str, bytes: usize) -> &str {
     &name[..end]
 }
 
+#[cfg(test)]
 fn free_name(dest: &Path, name: &str) -> String {
     free_name_if(dest, name, None, |_| true)
 }
@@ -1180,6 +1214,30 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         std::os::unix::fs::symlink("/nowhere/at/all", dir.path().join("a.txt")).unwrap();
         assert_eq!(free_name(dir.path(), "a.txt"), "a (2).txt");
+    }
+
+    /// Fork: the listener's answer names a top-level file; a folder and its files keep the stamp, and two items of one transfer
+    /// never share a name.
+    #[test]
+    fn the_listener_names_a_top_level_file() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("same.jpg"), b"x").unwrap();
+        std::fs::create_dir(dir.path().join("Album")).unwrap();
+        let item = |path: &str| Item { path: path.into(), size: 1, ..Default::default() };
+        let items = [item("same.jpg"), item("SAME.jpg"), item("other.jpg"), item("new.jpg"), item("Album/same.jpg")];
+        let choose = |name: &str, _: u64| {
+            Some(match name.to_lowercase().as_str() {
+                "same.jpg" => ReceivedName::Replace,
+                "other.jpg" => ReceivedName::Other("other_T.jpg".into()),
+                _ => ReceivedName::Keep,
+            })
+        };
+        let t = targets_named(dir.path(), &items, Some("_S"), &choose);
+        assert_eq!(t[0], dir.path().join("same.jpg"));
+        assert_ne!(t[1].to_string_lossy().to_lowercase(), t[0].to_string_lossy().to_lowercase());
+        assert_eq!(t[2], dir.path().join("other_T.jpg"));
+        assert_eq!(t[3], dir.path().join("new.jpg"));
+        assert_eq!(t[4], dir.path().join("Album_S").join("same.jpg"));
     }
 
     /// Fork (Commander mode): the stamp the listener gives takes the number's place, for a file and a folder alike, and is

@@ -1546,6 +1546,8 @@ pub const EN: &[(&str, &str)] = &[
     ("Commander modu", "Commander mode"),
     ("Bu cihazdan gelen dosyalar", "Files from this device"),
     ("(ortak)", "(shared)"),
+    ("Aynı dosyanın üzerine yaz", "Replace a file that is the same"),
+    ("Adı, türü ve boyutu aynı olan dosyanın yerine yenisi geçer. Aynı adlı farklı bir dosyaya geldiği zaman eklenir: anh1_20270101_1329.jpg", "A file with the same name, type and size as one already there takes its place. A different file of the same name gets the time it came: anh1_20270101_1329.jpg"),
     ("Bu cihazdan gelen dosyaların klasörünü seçin", "Choose the folder for this device's files"),
     ("İki panelli klavye düzeni: [..] satırı, işaretlerden ayrı imleç, F3–F8 çubuğu ve Tab ile odak gezintisi. Kapalıyken her şey özgün sürümdeki gibidir.", "Two-pane keyboard workflow: [..] row, cursor separate from marks, F3–F8 bar and Tab focus cycling. Off: everything works as in the original version."),
     ("Yenile  (Ctrl+R)", "Refresh  (Ctrl+R)"),

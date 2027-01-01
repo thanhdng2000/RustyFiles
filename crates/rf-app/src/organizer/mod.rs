@@ -286,6 +286,11 @@ pub enum Source {
 
 /// Collects the facts and makes the plan. Blocking: run it off the UI thread.
 pub fn make_plan(rules: &[Rule], source: &Source, skip: &std::collections::HashSet<String>, protected: &ProtectedPaths, cancelled: &dyn Fn() -> bool) -> Plan {
+    make_plan_for(rules, source, skip, protected, cancelled, false)
+}
+
+/// [`make_plan`]; with `received` (fork, `commander_ferry::replaces_same_in`) a taken name is not numbered here: the run decides.
+pub fn make_plan_for(rules: &[Rule], source: &Source, skip: &std::collections::HashSet<String>, protected: &ProtectedPaths, cancelled: &dyn Fn() -> bool, received: bool) -> Plan {
     // A rule whose folder is protected only once the path is resolved is left out here and reported
     // like the others the engine refuses.
     let mut rules: Vec<Rule> = rules.to_vec();
@@ -306,13 +311,13 @@ pub fn make_plan(rules: &[Rule], source: &Source, skip: &std::collections::HashS
     if !skip.is_empty() {
         facts.retain(|f| !skip.contains(&norm(&f.path)));
     }
-    let mut plan = plan_facts(&rules, &facts, protected);
+    let mut plan = plan_facts(&rules, &facts, protected, received);
     plan.unusable.extend(resolved);
     plan
 }
 
-pub fn plan_facts(rules: &[Rule], facts: &[FileFact], protected: &ProtectedPaths) -> Plan {
-    let exists = |p: &Path| rf_win::organize::exists(p);
+pub fn plan_facts(rules: &[Rule], facts: &[FileFact], protected: &ProtectedPaths, received: bool) -> Plan {
+    let exists = |p: &Path| !received && rf_win::organize::exists(p);
     let mut ctx = PlanContext::new(now_ms(), classify, &exists, protected);
     ctx.kind_labels = kind_labels();
     rf_core::organize::plan(rules, facts, &ctx)
@@ -495,7 +500,9 @@ pub fn start_run(spec: RunSpec, cx: &mut App) {
         title,
         move |t| {
             let recycler = rf_win::organize::ShellRecycler { tracker: t.clone() };
-            let opts = if automatic { rf_win::organize::RunOptions::automatic(now_ms()) } else { rf_win::organize::RunOptions::manual(now_ms()) };
+            let mut opts = if automatic { rf_win::organize::RunOptions::automatic(now_ms()) } else { rf_win::organize::RunOptions::manual(now_ms()) };
+            // fork: what the plan left open (`make_plan_for`) goes by the device's rule
+            opts.received = automatic && steps.iter().all(|s| crate::commander_ferry::replaces_same_in(&s.root));
             let progress = |done: usize, total: usize, name: &str| (t.on_progress)(total as u32, done as u32, (!name.is_empty()).then(|| name.to_string()));
             let rep = rf_win::organize::run(&steps, &opts, &recycler, &progress, &t.cancel);
             // Only a run the user started goes on the Ctrl+Z stack. One that ran by itself in the

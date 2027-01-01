@@ -185,6 +185,24 @@ pub trait NearbyListener: Send + Sync {
     fn taken_suffix(&self) -> Option<String> {
         None
     }
+    /// What a received top-level file `name` of `size` bytes from `peer` does in `folder`, for a device with a rule of its own;
+    /// `None`: [`NearbyListener::taken_suffix`] and the number. Asked when the transfer begins and again as the file takes its
+    /// name. (Added by the rustyfiles Commander fork: the same file is replaced, another one of its name is stamped.)
+    fn received_name(&self, peer: &str, folder: &std::path::Path, name: &str, size: u64) -> Option<ReceivedName> {
+        let _ = (peer, folder, name, size);
+        None
+    }
+}
+
+/// [`NearbyListener::received_name`]'s answer. (Added by the rustyfiles Commander fork.)
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ReceivedName {
+    /// Its own name, free or not: a file that has it now is replaced once the new one is whole.
+    Replace,
+    /// Its own name, which is free.
+    Keep,
+    /// This name instead.
+    Other(String),
 }
 
 #[derive(Debug, thiserror::Error)]

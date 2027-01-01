@@ -214,9 +214,11 @@ fn kick(key: &str, cx: &mut App) {
     let source = if p.rescan { Source::Scan { root: want.folder.clone(), subfolders: want.tree } } else { Source::Paths(p.paths.iter().cloned().collect()) };
     let attempt = p.attempt;
     let protected = super::protected();
+    // fork: names are left to the run in the folder of a Ferry device that replaces the same file
+    let received = crate::commander_ferry::replaces_same_in(&want.folder);
     let task = cx.background_spawn({
         let rules = rules.clone();
-        async move { super::make_plan(&rules, &source, &skip, &protected, &|| false) }
+        async move { super::make_plan_for(&rules, &source, &skip, &protected, &|| false, received) }
     });
     let key = key.to_string();
     cx.spawn(async move |cx| {

@@ -2,6 +2,21 @@
 
 Quy tắc: sau mỗi thay đổi, tự cập nhật file này và CLAUDE.md. Mục mới nhất ở trên. Hành vi Commander mode và vị trí mã: `docs/custom-release.vi.md`.
 
+## 2027-01-01: Ferry ghi đè file giống hệt, file khác thì thêm timestamp; chữ A / 가 trên dock to hơn
+
+- Yêu cầu của chủ repo: file nhận về trùng tên, loại và kích thước thì tự ghi đè; khác thì thêm thời điểm hiện tại trước phần mở
+  rộng, `anh1_20270101_1329.jpg`. Thêm công tắc "Replace a file that is the same" dưới "Files from this device" của từng thiết bị
+  tin cậy (Settings → Add-ons → Ferry), mặc định tắt, chỉ có ở Commander mode.
+- Quy tắc nằm ở `rf-win/src/commander_received.rs`; Ferry hỏi qua `NearbyListener::received_name`. File organizer cũng hỏi khi tự
+  chạy trên thư mục riêng của thiết bị, vì file trùng nằm ở Photo / Video / Files chứ không ở thư mục nhận. Chi tiết: CLAUDE.md.
+- Chữ chế độ gõ (A / 가) trên dock quá nhỏ: nút ngôn ngữ dùng cỡ 11 px cho cả mã ba chữ (ENG) lẫn một chữ. Một chữ giờ là 19 px,
+  cao bằng các biểu tượng bên cạnh (`dock/right.rs` `lang_text`).
+- Đã kiểm: test rf-core, rf-nearby, rf-settings, rf-win, rf-app qua, trừ các bài hỏng đã biết (hai bài `themes_market`; bài đo giờ
+  của `sta` qua khi chạy riêng). Có một bài gửi file thật giữa hai thiết bị trên 127.0.0.1. Chạy app (profile fast, cấu hình riêng)
+  với organizer chia vào Photo / Video: file giống hệt bị ghi đè, khác cỡ hoặc khác loại được thêm `_20270101_1454`, file cũ còn nguyên.
+- Chưa thử: nhận file từ iPhone thật; chưa nhìn công tắc mới và chữ A trên màn hình.
+- Phát hành bằng tag `v1.3.6-commander.2`; không cài bản build ở máy (quy tắc semver).
+
 ## 2026-12-30: merge upstream 1.3.6-beta.1 và phát hành `v1.3.6-commander.1`
 
 - Merge `upstream/main` (`975608b83`, 698 commit, bản 1.3.6-beta.1) vào `custom/commander-keyboard`, giữ Commander trước.

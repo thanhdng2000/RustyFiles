@@ -67,6 +67,10 @@ impl NearbyListener for Listener {
     fn taken_suffix(&self) -> Option<String> {
         crate::commander_ferry::taken_suffix()
     }
+    // fork: a device whose "Replace a file that is the same" switch is on (`commander_ferry::received_name`)
+    fn received_name(&self, peer: &str, folder: &std::path::Path, name: &str, size: u64) -> Option<rf_nearby::ReceivedName> {
+        crate::commander_ferry::received_name(peer, folder, name, size)
+    }
     fn progress(&self, transfer: u64, done: u64, total: u64) {
         let _ = self.0.unbounded_send(Ev::Progress(transfer, done, total));
     }

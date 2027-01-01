@@ -97,6 +97,7 @@ pub mod osver;
 pub mod icon_font;
 // fork: Commander mode's HEIC to JPG for Ferry
 pub mod commander_drives;
+pub mod commander_received;
 pub mod vblank;
 pub mod pkgverbs;
 pub mod portable;

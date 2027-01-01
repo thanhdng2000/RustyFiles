@@ -1341,6 +1341,8 @@ pub enum DialogPlacement {
 pub struct CommanderFerryDevice {
     /// Where its files land; empty: the shared `ferry_inbox`.
     pub inbox: String,
+    /// A file with the name, type and size of one that is there replaces it; another one of its name gets the time it came.
+    pub replace_same: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

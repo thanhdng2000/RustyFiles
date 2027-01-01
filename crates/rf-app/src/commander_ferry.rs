@@ -51,6 +51,27 @@ fn stamp(t: chrono::NaiveDateTime) -> String {
     t.format("_%Y%m%d_%H%M%S").to_string()
 }
 
+/// The device's "Replace a file that is the same" switch: what a file of its does in `folder` (`rf_win::commander_received`); off,
+/// `None`: [`taken_suffix`].
+pub(crate) fn received_name(id: &str, folder: &Path, name: &str, size: u64) -> Option<rf_nearby::ReceivedName> {
+    use rf_nearby::ReceivedName as R;
+    use rf_win::commander_received::{Place, place, stamp_now};
+    device(id).filter(|d| d.replace_same)?;
+    Some(match place(folder, name, size, std::time::SystemTime::now(), &stamp_now()) {
+        Place::Free => R::Keep,
+        Place::Replace => R::Replace,
+        Place::Rename(name) => R::Other(name),
+    })
+}
+
+/// Is `folder` the own folder of a device with that switch on? The file organizer moves its files on from there, and the names they
+/// meet are in the folders it moves them to.
+pub(crate) fn replaces_same_in(folder: &Path) -> bool {
+    use rf_core::organize::safety::norm;
+    let folder = norm(folder);
+    DEVICES.lock().unwrap_or_else(|e| e.into_inner()).values().any(|d| d.replace_same && !d.inbox.trim().is_empty() && norm(Path::new(d.inbox.trim())) == folder)
+}
+
 /// Where a transfer from device `id` goes: its own folder, else `shared` (the Received files folder).
 pub(crate) fn inbox_or(id: &str, shared: PathBuf) -> PathBuf {
     inbox_for(id).unwrap_or(shared)
@@ -81,9 +102,9 @@ fn edit(id: &str, cx: &mut gpui::App, change: impl FnOnce(&mut CommanderFerryDev
     });
 }
 
-/// The row under a trusted device's card on Ferry's page, with Commander mode on: its folder.
+/// The rows under a trusted device's card on Ferry's page, with Commander mode on: its folder, and what a name already there gets.
 pub(crate) fn device_rows(peer_id: &str, shared_inbox: &Path, p: &crate::theme::Palette, cx: &gpui::App) -> Vec<gpui::AnyElement> {
-    use crate::settings_view::{button, card};
+    use crate::settings_view::{button, card, switch};
     use crate::t;
     use gpui::{IntoElement, ParentElement, Styled};
     use rf_ui::{IconName as L, h_flex};
@@ -128,6 +149,15 @@ pub(crate) fn device_rows(peer_id: &str, shared_inbox: &Path, p: &crate::theme::
             .child(button(key("pick"), p, t!("Değiştir…"), pick))
             .into_any_element(),
     ));
+    let on = dev.replace_same;
+    let id = peer_id.to_string();
+    rows.push(card(
+        p,
+        L::Copy,
+        t!("Aynı dosyanın üzerine yaz"),
+        Some(t!("Adı, türü ve boyutu aynı olan dosyanın yerine yenisi geçer. Aynı adlı farklı bir dosyaya geldiği zaman eklenir: anh1_20270101_1329.jpg")),
+        switch(key("same"), p, on, move |_, cx| edit(&id, cx, move |d| d.replace_same = !on)),
+    ));
     rows
 }
 
@@ -147,7 +177,7 @@ mod tests {
     fn settings(on: bool, id: &str, inbox: &str) -> Settings {
         let mut s = Settings::default();
         s.commander_mode = on;
-        s.commander_ferry_devices.insert(id.into(), CommanderFerryDevice { inbox: inbox.into() });
+        s.commander_ferry_devices.insert(id.into(), CommanderFerryDevice { inbox: inbox.into(), ..Default::default() });
         s
     }
 
@@ -190,15 +220,42 @@ mod tests {
     #[test]
     fn forget_drops_the_device() {
         let mut map = BTreeMap::new();
-        map.insert("a".to_string(), CommanderFerryDevice { inbox: "F:\\A".into() });
+        map.insert("a".to_string(), CommanderFerryDevice { inbox: "F:\\A".into(), ..Default::default() });
         map.insert("b".to_string(), CommanderFerryDevice::default());
         let left = without(&map, "a");
         assert_eq!(left.keys().collect::<Vec<_>>(), vec!["b"]);
     }
 
     #[test]
+    fn only_a_device_with_the_switch_on_has_the_rule() {
+        let _g = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = std::env::temp_dir().join(format!("rf-same-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let inbox = dir.to_string_lossy().into_owned();
+        std::fs::write(dir.join("anh1.jpg"), b"1234").unwrap();
+        let mut s = settings(true, "dev-f", &inbox);
+        sync(&s);
+        assert_eq!(received_name("dev-f", &dir, "anh1.jpg", 4), None, "off by default");
+        assert!(!replaces_same_in(&dir));
+        s.commander_ferry_devices.get_mut("dev-f").unwrap().replace_same = true;
+        sync(&s);
+        use rf_nearby::ReceivedName as R;
+        assert_eq!(received_name("dev-f", &dir, "anh1.jpg", 4), Some(R::Replace));
+        assert_eq!(received_name("dev-f", &dir, "anh2.jpg", 4), Some(R::Keep));
+        let Some(R::Other(name)) = received_name("dev-f", &dir, "anh1.jpg", 5) else { panic!("another size") };
+        assert!(name.starts_with("anh1_2") && name.ends_with(".jpg") && name.len() == "anh1_20270101_1329.jpg".len(), "{name}");
+        assert_eq!(received_name("dev-other", &dir, "anh1.jpg", 4), None);
+        assert!(replaces_same_in(Path::new(&format!("{}\\", inbox.to_uppercase()))));
+        s.commander_mode = false;
+        sync(&s);
+        assert!(!replaces_same_in(&dir), "the mode off");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn settings_round_trip_keeps_the_devices() {
-        let s = settings(true, "dev-d", "F:\\Photos");
+        let mut s = settings(true, "dev-d", "F:\\Photos");
+        s.commander_ferry_devices.get_mut("dev-d").unwrap().replace_same = true;
         let text = toml::to_string(&s).unwrap();
         let back = Settings::parse_lenient(&text).unwrap();
         assert_eq!(back.commander_ferry_devices, s.commander_ferry_devices);

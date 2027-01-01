@@ -46,6 +46,14 @@ impl NearbyListener for Listener {
         let _ = self.0.lock().unwrap().send(Ev::Speed(peer, result));
     }
     fn status(&self, _: NetStatus) {}
+    // (fork: a device with a rule of its own, for two names only)
+    fn received_name(&self, _: &str, _: &Path, name: &str, _: u64) -> Option<rf_nearby::ReceivedName> {
+        match name {
+            "replaced.jpg" => Some(rf_nearby::ReceivedName::Replace),
+            "stamped.jpg" => Some(rf_nearby::ReceivedName::Other("stamped_20270101_1329.jpg".into())),
+            _ => None,
+        }
+    }
 }
 
 struct Device {
@@ -170,6 +178,33 @@ fn a_file_that_shrank_after_the_offer_does_not_arrive_as_complete() {
     assert!(matches!(next(&b.events), Ev::Finished(_, r) if r.ok));
     assert!(matches!(next(&a.events), Ev::Finished(_, r) if r.ok));
     assert_eq!(std::fs::read(b.inbox.path().join("report.txt")).unwrap(), b"cut");
+}
+
+/// Fork: the file the listener says is the same is written over, another one of its name lies beside the old one.
+#[test]
+fn the_same_file_is_replaced_and_another_is_stamped() {
+    let a = device("A", true);
+    let b = device("B", true);
+    b.nearby.set_visibility(Visibility::Everyone);
+    let src = tempfile::tempdir().unwrap();
+    let dest = tempfile::tempdir().unwrap();
+    let mut paths = Vec::new();
+    for (name, new, old) in [("replaced.jpg", "new!", "old!"), ("stamped.jpg", "longer", "old")] {
+        std::fs::write(src.path().join(name), new).unwrap();
+        std::fs::write(dest.path().join(name), old).unwrap();
+        paths.push(src.path().join(name).to_string_lossy().into_owned());
+    }
+    a.nearby.send_to_address(addr(&b), paths).unwrap();
+    let Ev::Offer(offer) = next(&b.events) else { panic!("B was not asked") };
+    b.nearby.accept(offer.id, dest.path().to_string_lossy().into());
+    let Ev::Finished(_, br) = next(&b.events) else { panic!("B did not finish") };
+    assert!(br.ok, "{br:?}");
+    let read = |name: &str| std::fs::read_to_string(dest.path().join(name)).unwrap();
+    assert_eq!(read("replaced.jpg"), "new!");
+    assert_eq!(read("stamped.jpg"), "old");
+    assert_eq!(read("stamped_20270101_1329.jpg"), "longer");
+    assert_eq!(walkdir(dest.path()).len(), 3);
+    assert_eq!(br.paths.len(), 2);
 }
 
 #[test]
